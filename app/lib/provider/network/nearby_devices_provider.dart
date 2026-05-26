@@ -41,16 +41,33 @@ class NearbyDevicesService extends ReduxNotifier<NearbyDevicesState> {
     runningIps: {},
     devices: {},
     signalingDevices: {},
+    scanSession: 0,
   );
 }
 
 /// Binds the UDP port and listens for incoming announcements.
-/// This should run forever as long as the app is running.
+/// Captures the scan session at startup. All devices received by this listener
+/// will be registered with this birth session. When the session changes,
+/// old devices will be rejected and the listener will exit to be restarted.
+///
+/// If [sessionOverride] is provided, it will be used as the birth session instead
+/// of reading from the current state. This is needed when starting a new session
+/// to avoid race conditions where the new listener reads the old session.
 class StartMulticastListener extends AsyncReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  final int? sessionOverride;
+
+  StartMulticastListener({this.sessionOverride});
+
   @override
   Future<NearbyDevicesState> reduce() async {
+    final birthSession = sessionOverride ?? state.scanSession;
+
     await for (final device in notifier._isolateController.state.multicastDiscovery!.receiveFromIsolate) {
-      await dispatchAsync(RegisterDeviceAction(device));
+      if (state.scanSession != birthSession) {
+        break;
+      }
+
+      await dispatchAsync(RegisterDeviceAction(device, scanSession: birthSession));
       notifier._discoveryLogger.addLog('[DISCOVER/UDP] ${device.alias} (${device.ip}, model: ${device.deviceModel})');
     }
     return state;
@@ -67,12 +84,42 @@ class ClearFoundDevicesAction extends ReduxAction<NearbyDevicesService, NearbyDe
   }
 }
 
+/// Starts a new scan session by incrementing the session token and resetting all scan state.
+/// Any scan results from previous sessions will be ignored, preventing ghost devices.
+/// Also restarts the multicast listener in the isolate and in the main thread with the new session.
+///
+/// The new listener is started with an explicit session value to avoid race conditions
+/// where it might read the old session before the new state is applied.
+class StartNewScanSession extends AsyncReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  @override
+  Future<NearbyDevicesState> reduce() async {
+    final newSession = state.scanSession + 1;
+
+    // Restart the multicast listener in the isolate to close the old stream
+    external(notifier._isolateController).dispatch(IsolateSendMulticastRestartListenerAction());
+
+    // Start the new listener with the explicit new session value,
+    // avoiding any race condition with state updates
+    // ignore: discarded_futures
+    dispatchAsync(StartMulticastListener(sessionOverride: newSession));
+
+    return state.copyWith(
+      devices: {},
+      runningIps: {},
+      runningFavoriteScan: false,
+      scanSession: newSession,
+    );
+  }
+}
+
 /// Registers a device in the state.
-/// It will override any existing device with the same IP.
+/// REQUIRES [scanSession] to match the current session.
+/// Devices from older sessions are ignored to prevent ghost devices after network changes.
 class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, NearbyDevicesState> {
   final Device device;
+  final int scanSession;
 
-  RegisterDeviceAction(this.device);
+  RegisterDeviceAction(this.device, {required this.scanSession});
 
   @override
   bool get trackOrigin => false;
@@ -80,6 +127,10 @@ class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, Nearby
   @override
   Future<NearbyDevicesState> reduce() async {
     assert(device.ip?.isNotEmpty ?? false, 'IP must not be empty');
+
+    if (scanSession != state.scanSession) {
+      return state;
+    }
 
     final favoriteDevice = notifier._favoriteService.state.firstWhereOrNull((e) => e.fingerprint == device.fingerprint);
     if (favoriteDevice != null && !favoriteDevice.customAlias) {
@@ -164,6 +215,8 @@ class StartLegacyScan extends AsyncReduxAction<NearbyDevicesService, NearbyDevic
       return state;
     }
 
+    final currentSession = state.scanSession;
+
     dispatch(_SetRunningIpsAction({...state.runningIps, localIp}));
 
     final stream = external(notifier._isolateController).dispatchTakeResult(
@@ -176,7 +229,7 @@ class StartLegacyScan extends AsyncReduxAction<NearbyDevicesService, NearbyDevic
 
     await for (final device in stream) {
       notifier._discoveryLogger.addLog('[DISCOVER/TCP] ${device.alias} (${device.ip}, model: ${device.deviceModel})');
-      await dispatchAsync(RegisterDeviceAction(device));
+      await dispatchAsync(RegisterDeviceAction(device, scanSession: currentSession));
     }
 
     return state.copyWith(
@@ -199,6 +252,9 @@ class StartFavoriteScan extends AsyncReduxAction<NearbyDevicesService, NearbyDev
     if (devices.isEmpty) {
       return state;
     }
+
+    final currentSession = state.scanSession;
+
     dispatch(_SetRunningFavoriteScanAction(true));
 
     final stream = external(notifier._isolateController).dispatchTakeResult(
@@ -210,7 +266,7 @@ class StartFavoriteScan extends AsyncReduxAction<NearbyDevicesService, NearbyDev
 
     await for (final device in stream) {
       notifier._discoveryLogger.addLog('[DISCOVER/TCP] ${device.alias} (${device.ip}, model: ${device.deviceModel})');
-      await dispatchAsync(RegisterDeviceAction(device));
+      await dispatchAsync(RegisterDeviceAction(device, scanSession: currentSession));
     }
 
     return state.copyWith(

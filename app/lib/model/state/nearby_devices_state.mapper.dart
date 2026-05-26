@@ -40,6 +40,11 @@ class NearbyDevicesStateMapper extends ClassMapperBase<NearbyDevicesState> {
       v.signalingDevices;
   static const Field<NearbyDevicesState, Map<String, Set<Device>>>
   _f$signalingDevices = Field('signalingDevices', _$signalingDevices);
+  static int _$scanSession(NearbyDevicesState v) => v.scanSession;
+  static const Field<NearbyDevicesState, int> _f$scanSession = Field(
+    'scanSession',
+    _$scanSession,
+  );
   static Map<String, Device> _$allDevices(NearbyDevicesState v) => v.allDevices;
   static const Field<NearbyDevicesState, Map<String, Device>> _f$allDevices =
       Field('allDevices', _$allDevices, mode: FieldMode.member);
@@ -50,6 +55,7 @@ class NearbyDevicesStateMapper extends ClassMapperBase<NearbyDevicesState> {
     #runningIps: _f$runningIps,
     #devices: _f$devices,
     #signalingDevices: _f$signalingDevices,
+    #scanSession: _f$scanSession,
     #allDevices: _f$allDevices,
   };
 
@@ -59,6 +65,7 @@ class NearbyDevicesStateMapper extends ClassMapperBase<NearbyDevicesState> {
       runningIps: data.dec(_f$runningIps),
       devices: data.dec(_f$devices),
       signalingDevices: data.dec(_f$signalingDevices),
+      scanSession: data.dec(_f$scanSession),
     );
   }
 
@@ -147,6 +154,7 @@ abstract class NearbyDevicesStateCopyWith<
     Set<String>? runningIps,
     Map<String, Device>? devices,
     Map<String, Set<Device>>? signalingDevices,
+    int? scanSession,
   });
   NearbyDevicesStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -186,6 +194,7 @@ class _NearbyDevicesStateCopyWithImpl<$R, $Out>
     Set<String>? runningIps,
     Map<String, Device>? devices,
     Map<String, Set<Device>>? signalingDevices,
+    int? scanSession,
   }) => $apply(
     FieldCopyWithData({
       if (runningFavoriteScan != null)
@@ -193,6 +202,7 @@ class _NearbyDevicesStateCopyWithImpl<$R, $Out>
       if (runningIps != null) #runningIps: runningIps,
       if (devices != null) #devices: devices,
       if (signalingDevices != null) #signalingDevices: signalingDevices,
+      if (scanSession != null) #scanSession: scanSession,
     }),
   );
   @override
@@ -204,6 +214,7 @@ class _NearbyDevicesStateCopyWithImpl<$R, $Out>
     runningIps: data.get(#runningIps, or: $value.runningIps),
     devices: data.get(#devices, or: $value.devices),
     signalingDevices: data.get(#signalingDevices, or: $value.signalingDevices),
+    scanSession: data.get(#scanSession, or: $value.scanSession),
   );
 
   @override
@@ -211,4 +222,3 @@ class _NearbyDevicesStateCopyWithImpl<$R, $Out>
     Then<$Out2, $R2> t,
   ) => _NearbyDevicesStateCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
-

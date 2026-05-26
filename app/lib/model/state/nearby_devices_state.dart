@@ -14,11 +14,17 @@ class NearbyDevicesState with NearbyDevicesStateMappable {
   /// We do not trust the fingerprint, so we allow multiple devices with the same fingerprint.
   final Map<String, Set<Device>> signalingDevices;
 
+  /// Current scan session token.
+  /// Incremented when network interfaces or settings change.
+  /// Scan results from older sessions are ignored to prevent ghost devices.
+  final int scanSession;
+
   const NearbyDevicesState({
     required this.runningFavoriteScan,
     required this.runningIps,
     required this.devices,
     required this.signalingDevices,
+    required this.scanSession,
   });
 
   Map<String, Device> get allDevices {

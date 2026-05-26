@@ -6,34 +6,59 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
+import 'package:localsend_app/provider/local_ip_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
+import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 final _listEq = const ListEquality().equals;
+final _settingsLogger = Logger('Settings');
 
 final settingsProvider = NotifierProvider<SettingsService, SettingsState>(
   (ref) {
     return SettingsService(ref.read(persistenceProvider));
   },
-  onChanged: (_, next, ref) {
+  onChanged: (prev, next, ref) {
     final syncState = ref.read(parentIsolateProvider).syncState;
-    if (_listEq(syncState.networkWhitelist, next.networkWhitelist) &&
-        _listEq(syncState.networkBlacklist, next.networkBlacklist) &&
-        syncState.multicastGroup == next.multicastGroup &&
-        syncState.discoveryTimeout == next.discoveryTimeout) {
-      return;
+    final networkSettingsChanged = !_listEq(syncState.networkWhitelist, next.networkWhitelist) ||
+        !_listEq(syncState.networkBlacklist, next.networkBlacklist) ||
+        syncState.multicastGroup != next.multicastGroup ||
+        syncState.discoveryTimeout != next.discoveryTimeout;
+
+    if (networkSettingsChanged) {
+      ref
+          .redux(parentIsolateProvider)
+          .dispatch(
+            IsolateSyncSettingsAction(
+              networkWhitelist: next.networkWhitelist,
+              networkBlacklist: next.networkBlacklist,
+              multicastGroup: next.multicastGroup,
+              discoveryTimeout: next.discoveryTimeout,
+            ),
+          );
     }
 
-    ref
-        .redux(parentIsolateProvider)
-        .dispatch(
-          IsolateSyncSettingsAction(
-            networkWhitelist: next.networkWhitelist,
-            networkBlacklist: next.networkBlacklist,
-            multicastGroup: next.multicastGroup,
-            discoveryTimeout: next.discoveryTimeout,
-          ),
-        );
+    final networkFilterChanged = prev != null && (
+        !_listEq(prev.networkWhitelist, next.networkWhitelist) ||
+        !_listEq(prev.networkBlacklist, next.networkBlacklist) ||
+        prev.multicastGroup != next.multicastGroup);
+
+    if (networkFilterChanged) {
+      _settingsLogger.info('Network settings changed. Starting new scan session.');
+      try {
+        await ref.redux(nearbyDevicesProvider).dispatchAsync(StartNewScanSession());
+
+        ref.redux(localIpProvider).dispatch(FetchLocalIpAction());
+
+        Future.microtask(() {
+          ref.global.dispatchAsync(StartSmartScan(forceLegacy: true));
+        });
+      } catch (e) {
+        _settingsLogger.warning('Failed to start new scan session after settings change', e);
+      }
+    }
   },
 );
 

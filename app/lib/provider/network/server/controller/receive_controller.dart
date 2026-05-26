@@ -167,9 +167,13 @@ class ReceiveController {
     }
 
     // Save device information
+    final currentSession = server.ref.read(nearbyDevicesProvider).scanSession;
     await server.ref
         .redux(nearbyDevicesProvider)
-        .dispatchAsync(RegisterDeviceAction(requestDto.toDevice(request.ip, port, https, HttpDiscovery(ip: request.ip))));
+        .dispatchAsync(RegisterDeviceAction(
+          requestDto.toDevice(request.ip, port, https, HttpDiscovery(ip: request.ip)),
+          scanSession: currentSession,
+        ));
     server.ref.notifier(discoveryLoggerProvider).addLog('[DISCOVER/TCP] Received "/register" HTTP request: ${requestDto.alias} (${request.ip})');
 
     final deviceInfo = server.ref.read(deviceInfoProvider);
