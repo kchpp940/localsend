@@ -9,6 +9,7 @@ import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
 import 'package:localsend_app/rust/api/model.dart';
 import 'package:localsend_app/rust/api/webrtc.dart';
+import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
@@ -125,8 +126,14 @@ class _AcceptOfferAction extends AsyncReduxAction<WebRTCReceiveService, WebRTCRe
       );
     });
 
-    // ignore: unawaited_futures, use_build_context_synchronously
-    Routerino.context.push(() => ReceivePage(vm));
+    // Restore window, enable animations, bring to focus before showing ReceivePage
+    await wakeForReceive();
+
+    // Guard: only one ReceivePage at a time
+    if (tryAcquireReceivePage()) {
+      // ignore: unawaited_futures, use_build_context_synchronously
+      Routerino.context.push(() => ReceivePage(vm));
+    }
 
     return state.copyWith(
       controller: controller,

@@ -50,11 +50,98 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 import 'package:uuid/uuid.dart';
-import 'package:window_manager/window_manager.dart';
 
 const _uuid = Uuid();
 
 final _logger = Logger('ReceiveController');
+
+/// Atomic workflow for receiving a file request:
+/// 1. Restore window from tray/minimized
+/// 2. Re-enable animations
+/// 3. Focus the app
+/// 4. Push ReceivePage for user confirmation
+///
+/// Route dedup: tryAcquireReceivePage() guards against duplicate pushes
+/// from both HTTP and WebRTC paths. Returns null when a ReceivePage
+/// is already open, which causes the caller to respond with 403.
+Future<Map<String, String>?> _openReceiveConfirmation({
+  required ServerUtils server,
+  required StreamController<Map<String, String>?> responseHandler,
+  required String? message,
+}) async {
+  // Guard: only one ReceivePage at a time
+  if (!tryAcquireReceivePage()) {
+    return null;
+  }
+
+  // Step 1-3: Restore window, enable animations, bring to focus
+  await wakeForReceive();
+
+  if (message != null) {
+    // Message already received
+    await server.ref.redux(receiveHistoryProvider).dispatchAsync(
+          AddHistoryEntryAction(
+            entryId: const Uuid().v4(),
+            fileName: message,
+            fileType: FileType.text,
+            path: null,
+            savedToGallery: false,
+            isMessage: true,
+            fileSize: utf8.encode(message).length,
+            senderAlias: server.getState().session!.senderAlias,
+            timestamp: DateTime.now().toUtc(),
+          ),
+        );
+  }
+
+  // Step 5: Create and push ReceivePage
+  final receiveProvider = ViewProvider((ref) {
+    final session = ref.watch(serverProvider.select((state) => state?.session));
+    return ReceivePageVm(
+      status: session?.status,
+      sender: session?.sender ?? Device.empty,
+      showSenderInfo: true,
+      files: session?.files.values.map((f) => f.file).toList() ?? [],
+      message: message,
+      onAccept: () async {
+        if (message != null) {
+          // accept nothing
+          ref.notifier(serverProvider).acceptFileRequest({});
+          return;
+        }
+
+        final sessionId = ref.read(serverProvider)?.session?.sessionId;
+        if (sessionId == null) {
+          return;
+        }
+
+        final selectedFiles = ref.read(selectedReceivingFilesProvider);
+        ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
+
+        await Routerino.context.pushAndRemoveUntilImmediately(
+          removeUntil: ReceivePage,
+          builder: () => ProgressPage(
+            showAppBar: false,
+            closeSessionOnClose: true,
+            sessionId: sessionId,
+          ),
+        );
+      },
+      onDecline: () {
+        ref.notifier(serverProvider).declineFileRequest();
+      },
+      onClose: () {
+        ref.notifier(serverProvider).closeSession();
+      },
+    );
+  });
+
+  // ignore: use_build_context_synchronously, unawaited_futures
+  Routerino.context.push(() => ReceivePage(receiveProvider));
+
+  // Wait for user decision
+  return responseHandler.stream.first;
+}
 
 /// Handles all requests for receiving files.
 class ReceiveController {
@@ -274,76 +361,12 @@ class ReceiveController {
         for (final f in dto.files.values) f.id: f.fileName,
       };
     } else {
-      if (checkPlatformHasTray() && (await windowManager.isMinimized() || !(await windowManager.isVisible()) || !(await windowManager.isFocused()))) {
-        await showFromTray();
-      }
-
-      final message = server.getState().session?.message;
-      if (message != null) {
-        // Message already received
-        await server.ref
-            .redux(receiveHistoryProvider)
-            .dispatchAsync(
-              AddHistoryEntryAction(
-                entryId: const Uuid().v4(),
-                fileName: message,
-                fileType: FileType.text,
-                path: null,
-                savedToGallery: false,
-                isMessage: true,
-                fileSize: utf8.encode(message).length,
-                senderAlias: server.getState().session!.senderAlias,
-                timestamp: DateTime.now().toUtc(),
-              ),
-            );
-      }
-
-      final receiveProvider = ViewProvider((ref) {
-        final session = ref.watch(serverProvider.select((state) => state?.session));
-        return ReceivePageVm(
-          status: session?.status,
-          sender: session?.sender ?? Device.empty,
-          showSenderInfo: true,
-          files: session?.files.values.map((f) => f.file).toList() ?? [],
-          message: message,
-          onAccept: () async {
-            if (message != null) {
-              // accept nothing
-              ref.notifier(serverProvider).acceptFileRequest({});
-              return;
-            }
-
-            final sessionId = ref.read(serverProvider)?.session?.sessionId;
-            if (sessionId == null) {
-              return;
-            }
-
-            final selectedFiles = ref.read(selectedReceivingFilesProvider);
-            ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
-
-            await Routerino.context.pushAndRemoveUntilImmediately(
-              removeUntil: ReceivePage,
-              builder: () => ProgressPage(
-                showAppBar: false,
-                closeSessionOnClose: true,
-                sessionId: sessionId,
-              ),
-            );
-          },
-          onDecline: () {
-            ref.notifier(serverProvider).declineFileRequest();
-          },
-          onClose: () {
-            ref.notifier(serverProvider).closeSession();
-          },
-        );
-      });
-
-      // ignore: use_build_context_synchronously, unawaited_futures
-      Routerino.context.push(() => ReceivePage(receiveProvider));
-
-      // Delayed response (waiting for user's decision)
-      selection = await streamController.stream.first;
+      // Single atomic workflow: restore window → enable animations → focus → switch tab → open ReceivePage
+      selection = await _openReceiveConfirmation(
+        server: server,
+        responseHandler: streamController,
+        message: server.getState().session?.message,
+      );
     }
 
     if (server.getState().session == null) {
@@ -720,25 +743,19 @@ class ReceiveController {
   }) async {
     final senderToken = request.uri.queryParameters['token'];
     if (senderToken == showToken && checkPlatformIsDesktop()) {
-      // ignore: unawaited_futures
-      showFromTray().catchError((e) {
-        // don't wait for it
+      await showFromTray().catchError((e) {
         _logger.severe('Failed to show from tray', e);
       });
 
-      // ignore: unawaited_futures
-      request.readAsString().then((body) async {
-        if (body.isEmpty) {
-          return;
-        }
-
+      final body = await request.readAsString();
+      if (body.isNotEmpty) {
         final Map<String, dynamic> jsonBody = jsonDecode(body);
         final List<String> args = (jsonBody['args'] as List?)?.cast<String>() ?? <String>[];
         final filesAdded = await server.ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
         if (filesAdded) {
           server.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
         }
-      });
+      }
 
       return await request.respondJson(200);
     }
