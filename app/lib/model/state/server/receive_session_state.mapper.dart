@@ -82,16 +82,6 @@ class ReceiveSessionStateMapper extends ClassMapperBase<ReceiveSessionState> {
     StreamController<Map<String, String>?>
   >
   _f$responseHandler = Field('responseHandler', _$responseHandler);
-  static TransferError? _$errorType(ReceiveSessionState v) => v.errorType;
-  static const Field<ReceiveSessionState, TransferError?> _f$errorType = Field(
-    'errorType',
-    _$errorType,
-  );
-  static String? _$errorMessage(ReceiveSessionState v) => v.errorMessage;
-  static const Field<ReceiveSessionState, String?> _f$errorMessage = Field(
-    'errorMessage',
-    _$errorMessage,
-  );
   static String? _$message(ReceiveSessionState v) => v.message;
   static const Field<ReceiveSessionState, String> _f$message = Field(
     'message',
@@ -120,8 +110,6 @@ class ReceiveSessionStateMapper extends ClassMapperBase<ReceiveSessionState> {
     #saveToGallery: _f$saveToGallery,
     #createdDirectories: _f$createdDirectories,
     #responseHandler: _f$responseHandler,
-    #errorType: _f$errorType,
-    #errorMessage: _f$errorMessage,
     #message: _f$message,
     #containsDirectories: _f$containsDirectories,
   };
@@ -140,8 +128,6 @@ class ReceiveSessionStateMapper extends ClassMapperBase<ReceiveSessionState> {
       saveToGallery: data.dec(_f$saveToGallery),
       createdDirectories: data.dec(_f$createdDirectories),
       responseHandler: data.dec(_f$responseHandler),
-      errorType: data.dec(_f$errorType),
-      errorMessage: data.dec(_f$errorMessage),
     );
   }
 
@@ -236,8 +222,6 @@ abstract class ReceiveSessionStateCopyWith<
     bool? saveToGallery,
     Set<String>? createdDirectories,
     StreamController<Map<String, String>?>? responseHandler,
-    TransferError? errorType,
-    String? errorMessage,
   });
   ReceiveSessionStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -281,8 +265,6 @@ class _ReceiveSessionStateCopyWithImpl<$R, $Out>
     bool? saveToGallery,
     Set<String>? createdDirectories,
     Object? responseHandler = $none,
-    Object? errorType = $none,
-    Object? errorMessage = $none,
   }) => $apply(
     FieldCopyWithData({
       if (sessionId != null) #sessionId: sessionId,
@@ -298,8 +280,6 @@ class _ReceiveSessionStateCopyWithImpl<$R, $Out>
       if (saveToGallery != null) #saveToGallery: saveToGallery,
       if (createdDirectories != null) #createdDirectories: createdDirectories,
       if (responseHandler != $none) #responseHandler: responseHandler,
-      if (errorType != $none) #errorType: errorType,
-      if (errorMessage != $none) #errorMessage: errorMessage,
     }),
   );
   @override
@@ -322,8 +302,6 @@ class _ReceiveSessionStateCopyWithImpl<$R, $Out>
       or: $value.createdDirectories,
     ),
     responseHandler: data.get(#responseHandler, or: $value.responseHandler),
-    errorType: data.get(#errorType, or: $value.errorType),
-    errorMessage: data.get(#errorMessage, or: $value.errorMessage),
   );
 
   @override

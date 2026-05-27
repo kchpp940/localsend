@@ -58,8 +58,6 @@ class TaskbarHelper {
       case SessionStatus.finishedWithErrors:
       case SessionStatus.canceledBySender:
       case SessionStatus.canceledByReceiver:
-      case SessionStatus.connectionFailed:
-      case SessionStatus.securityError:
         await TaskbarHelper.setTaskbarIcon(TaskbarIcon.error);
         break;
       default:
@@ -76,8 +74,6 @@ class TaskbarHelper {
       case SessionStatus.finishedWithErrors:
       case SessionStatus.canceledBySender:
       case SessionStatus.canceledByReceiver:
-      case SessionStatus.connectionFailed:
-      case SessionStatus.securityError:
         await TaskbarHelper.setProgressBarMode(TaskbarProgressMode.error);
         break;
       default:

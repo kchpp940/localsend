@@ -223,9 +223,7 @@
     "waiting": "Waiting for response…",
     "rejected": "The recipient has rejected the request.",
     "tooManyAttempts": "@:web.tooManyAttempts",
-    "busy": "The recipient is busy with another request.",
-    "connectionFailed": "Connection to the device failed.",
-    "securityError": "Security error occurred. Please check certificate settings."
+    "busy": "The recipient is busy with another request."
   },
   "progressPage": {
     "titleSending": "Sending files",
@@ -236,9 +234,7 @@
         "sending": "Total progress ({time})",
         "finishedError": "Finished with error",
         "canceledSender": "Canceled by sender",
-        "canceledReceiver": "Canceled by receiver",
-        "connectionFailed": "Connection failed",
-        "securityError": "Security error"
+        "canceledReceiver": "Canceled by receiver"
       },
       "count": "Files: {curr} / {n}",
       "size": "Size: {curr} / {n}",

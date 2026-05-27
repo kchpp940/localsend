@@ -8,7 +8,6 @@ import 'package:common/model/dto/file_dto.dart';
 import 'package:common/model/dto/info_dto.dart';
 import 'package:common/model/dto/receive_request_response_dto.dart';
 import 'package:common/model/file_type.dart';
-import 'package:common/model/transfer_error.dart';
 import 'package:common/util/stream.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -62,7 +61,7 @@ class SendController {
       final state = server.getState();
       if (state.webSendState == null) {
         // There is no web send state
-        return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'Web send not initialized.');
+        return await request.respondJson(403, message: 'Web send not initialized.');
       }
 
       return await request.respondJson(
@@ -84,7 +83,7 @@ class SendController {
       final state = server.getState();
       if (state.webSendState == null) {
         // There is no web send state
-        return request.respondJson(403, errorType: TransferError.invalidRequest, message: 'Web send not initialized.');
+        return request.respondJson(403, message: 'Web send not initialized.');
       }
 
       final requestSessionId = request.uri.queryParameters['sessionId'];
@@ -113,13 +112,13 @@ class SendController {
         }
       }
 
-      final pinError = await checkPin(
+      final pinCorrect = await checkPin(
         server: server,
         pin: state.webSendState!.pin,
         pinAttempts: state.webSendState!.pinAttempts,
         request: request,
       );
-      if (pinError != null) {
+      if (!pinCorrect) {
         return;
       }
 
@@ -154,7 +153,7 @@ class SendController {
             ),
           ),
         );
-        return await request.respondJson(403, errorType: TransferError.userRejected, message: 'File transfer rejected.');
+        return await request.respondJson(403, message: 'File transfer rejected.');
       }
 
       server.setState(
@@ -192,22 +191,22 @@ class SendController {
     router.get(ApiRoute.download.v2, (HttpRequest request) async {
       final sessionId = request.uri.queryParameters['sessionId'];
       if (sessionId == null) {
-        return await request.respondJson(400, errorType: TransferError.invalidRequest, message: 'Missing sessionId.');
+        return await request.respondJson(400, message: 'Missing sessionId.');
       }
 
       final session = server.getState().webSendState?.sessions[sessionId];
       if (session == null || session.responseHandler != null || session.ip != request.ip) {
-        return await request.respondJson(403, errorType: TransferError.sessionConflict, message: 'Invalid sessionId.');
+        return await request.respondJson(403, message: 'Invalid sessionId.');
       }
 
       final fileId = request.uri.queryParameters['fileId'];
       if (fileId == null) {
-        return await request.respondJson(400, errorType: TransferError.invalidRequest, message: 'Missing fileId.');
+        return await request.respondJson(400, message: 'Missing fileId.');
       }
 
       final file = server.getState().webSendState?.files[fileId];
       if (file == null) {
-        return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'Invalid fileId.');
+        return await request.respondJson(403, message: 'Invalid fileId.');
       }
 
       final fileName = file.file.fileName.replaceAll('/', '-'); // File name may be inside directories

@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:common/model/device.dart';
 import 'package:common/model/session_status.dart';
-import 'package:common/model/transfer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_queue_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/native/taskbar_helper.dart';
 import 'package:localsend_app/widget/animations/initial_fade_transition.dart';
@@ -24,11 +24,13 @@ class SendPage extends StatefulWidget {
   final bool showAppBar;
   final bool closeSessionOnClose;
   final String sessionId;
+  final String? taskId;
 
   const SendPage({
     required this.showAppBar,
     required this.closeSessionOnClose,
     required this.sessionId,
+    this.taskId,
   });
 
   @override
@@ -57,7 +59,12 @@ class _SendPageState extends State<SendPage> with Refena {
       _myDevice = myDevice;
       _targetDevice = sendState.target;
     });
-    ref.notifier(sendProvider).cancelSession(widget.sessionId);
+
+    if (widget.taskId != null) {
+      ref.notifier(sendQueueProvider).cancelTask(widget.taskId!);
+    } else {
+      ref.notifier(sendProvider).cancelSession(widget.sessionId);
+    }
   }
 
   @override
@@ -133,8 +140,12 @@ class _SendPageState extends State<SendPage> with Refena {
                         delay: const Duration(milliseconds: 400),
                         child: Column(
                           children: [
-                            switch (sendState.errorType) {
-                              TransferError.userRejected => Padding(
+                            switch (sendState.status) {
+                              SessionStatus.waiting => Padding(
+                                padding: const EdgeInsets.only(bottom: 20),
+                                child: Text(t.sendPage.waiting, textAlign: TextAlign.center),
+                              ),
+                              SessionStatus.declined => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(
                                   t.sendPage.rejected,
@@ -142,7 +153,7 @@ class _SendPageState extends State<SendPage> with Refena {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
-                              TransferError.tooManyAttempts => Padding(
+                              SessionStatus.tooManyAttempts => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(
                                   t.sendPage.tooManyAttempts,
@@ -150,7 +161,7 @@ class _SendPageState extends State<SendPage> with Refena {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
-                              TransferError.recipientBusy => Padding(
+                              SessionStatus.recipientBusy => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(
                                   t.sendPage.busy,
@@ -158,51 +169,7 @@ class _SendPageState extends State<SendPage> with Refena {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
-                              TransferError.connectionFailed || TransferError.networkError => Padding(
-                                padding: const EdgeInsets.only(bottom: 20),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(t.sendPage.connectionFailed, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
-                                    if (sendState.errorMessage != null)
-                                      TextButton(
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: Theme.of(context).colorScheme.warning,
-                                        ),
-                                        onPressed: () async => showDialog(
-                                          context: context,
-                                          builder: (_) => ErrorDialog(error: sendState.errorMessage!),
-                                        ),
-                                        child: const Icon(Icons.info),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              TransferError.tlsError ||
-                              TransferError.tlsCertificateInvalid ||
-                              TransferError.tlsCertificateUnknown ||
-                              TransferError.tlsHandshakeFailure ||
-                              TransferError.tlsHostnameMismatch => Padding(
-                                padding: const EdgeInsets.only(bottom: 20),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(t.sendPage.securityError, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
-                                    if (sendState.errorMessage != null)
-                                      TextButton(
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: Theme.of(context).colorScheme.warning,
-                                        ),
-                                        onPressed: () async => showDialog(
-                                          context: context,
-                                          builder: (_) => ErrorDialog(error: sendState.errorMessage!),
-                                        ),
-                                        child: const Icon(Icons.info),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              TransferError.fileError || TransferError.unknown || TransferError.invalidRequest => Padding(
+                              SessionStatus.finishedWithErrors => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -222,12 +189,7 @@ class _SendPageState extends State<SendPage> with Refena {
                                   ],
                                 ),
                               ),
-                              _ => sendState.status == SessionStatus.waiting
-                                  ? Padding(
-                                      padding: const EdgeInsets.only(bottom: 20),
-                                      child: Text(t.sendPage.waiting, textAlign: TextAlign.center),
-                                    )
-                                  : const SizedBox(),
+                              _ => const SizedBox(),
                             },
                             Center(
                               child: FilledButton.icon(

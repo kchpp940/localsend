@@ -10,6 +10,4 @@ enum SessionStatus {
   finishedWithErrors, // finished but some files could not be sent (end of session)
   canceledBySender, // cancellation by sender  (end of session)
   canceledByReceiver, // cancellation by receiver (end of session)
-  connectionFailed, // connection to the remote device failed (end of session)
-  securityError, // security error (e.g. certificate issue) (end of session)
 }

@@ -14,7 +14,6 @@ import 'package:common/model/dto/register_dto.dart';
 import 'package:common/model/file_status.dart';
 import 'package:common/model/file_type.dart';
 import 'package:common/model/session_status.dart';
-import 'package:common/model/transfer_error.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -159,12 +158,12 @@ class ReceiveController {
     try {
       requestDto = RegisterDto.fromJson(jsonDecode(payload));
     } catch (e) {
-      return await request.respondJson(400, errorType: TransferError.invalidRequest, message: 'Request body malformed');
+      return await request.respondJson(400, message: 'Request body malformed');
     }
 
     if (requestDto.fingerprint == fingerprint) {
       // "I talked to myself lol"
-      return await request.respondJson(412, errorType: TransferError.invalidRequest, message: 'Self-discovered');
+      return await request.respondJson(412, message: 'Self-discovered');
     }
 
     // Save device information
@@ -195,16 +194,16 @@ class ReceiveController {
   }) async {
     if (server.getState().session != null) {
       // block incoming requests when we are already in a session
-      return await request.respondJson(409, errorType: TransferError.recipientBusy, message: 'Blocked by another session');
+      return await request.respondJson(409, message: 'Blocked by another session');
     }
 
-    final pinError = await checkPin(
+    final pinCorrect = await checkPin(
       server: server,
       pin: server.ref.read(settingsProvider).receivePin,
       pinAttempts: server.getState().pinAttempts,
       request: request,
     );
-    if (pinError != null) {
+    if (!pinCorrect) {
       return;
     }
 
@@ -213,12 +212,12 @@ class ReceiveController {
       final payload = await request.readAsString();
       dto = PrepareUploadRequestDto.fromJson(jsonDecode(payload));
     } catch (e) {
-      return await request.respondJson(400, errorType: TransferError.invalidRequest, message: 'Request body malformed');
+      return await request.respondJson(400, message: 'Request body malformed');
     }
 
     if (dto.files.isEmpty) {
       // block empty requests (at least one file is required)
-      return await request.respondJson(400, errorType: TransferError.invalidRequest, message: 'Request must contain at least one file');
+      return await request.respondJson(400, message: 'Request must contain at least one file');
     }
 
     final settings = server.ref.read(settingsProvider);
@@ -256,8 +255,6 @@ class ReceiveController {
           saveToGallery: checkPlatformWithGallery() && settings.saveToGallery && dto.files.values.every((f) => !f.fileName.contains('/')),
           createdDirectories: {},
           responseHandler: streamController,
-          errorType: null,
-          errorMessage: null,
         ),
       ),
     );
@@ -351,12 +348,12 @@ class ReceiveController {
 
     if (server.getState().session == null) {
       // somehow this state is already disposed
-      return await request.respondJson(500, errorType: TransferError.sessionConflict, message: 'Server is in invalid state');
+      return await request.respondJson(500, message: 'Server is in invalid state');
     }
 
     if (selection == null) {
       closeSession();
-      return await request.respondJson(403, errorType: TransferError.userRejected, message: 'File request declined by recipient');
+      return await request.respondJson(403, message: 'File request declined by recipient');
     }
 
     if (selection.isEmpty) {
@@ -446,18 +443,18 @@ class ReceiveController {
   }) async {
     final receiveState = server.getState().session;
     if (receiveState == null) {
-      return await request.respondJson(409, errorType: TransferError.sessionConflict, message: 'No session');
+      return await request.respondJson(409, message: 'No session');
     }
 
     if (request.ip != receiveState.sender.ip) {
       _logger.warning('Invalid ip address: ${request.ip} (expected: ${receiveState.sender.ip})');
-      return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'Invalid IP address: ${request.ip}');
+      return await request.respondJson(403, message: 'Invalid IP address: ${request.ip}');
     }
 
     const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
     if (!allowedStates.contains(receiveState.status)) {
       _logger.warning('Wrong state: ${receiveState.status}');
-      return await request.respondJson(409, errorType: TransferError.sessionConflict, message: 'Recipient is in wrong state');
+      return await request.respondJson(409, message: 'Recipient is in wrong state');
     }
 
     final fileId = request.uri.queryParameters['fileId'];
@@ -466,20 +463,20 @@ class ReceiveController {
     if (fileId == null || token == null || (v2 && sessionId == null)) {
       // reject because of missing parameters
       _logger.warning('Missing parameters: fileId=$fileId, token=$token, sessionId=$sessionId');
-      return await request.respondJson(400, errorType: TransferError.invalidRequest, message: 'Missing parameters');
+      return await request.respondJson(400, message: 'Missing parameters');
     }
 
     if (v2 && sessionId != receiveState.sessionId) {
       // reject because of wrong session id
       _logger.warning('Wrong session id: $sessionId (expected: ${receiveState.sessionId})');
-      return await request.respondJson(403, errorType: TransferError.sessionConflict, message: 'Invalid session id');
+      return await request.respondJson(403, message: 'Invalid session id');
     }
 
     final receivingFile = receiveState.files[fileId];
     if (receivingFile == null || receivingFile.token != token) {
       // reject because there is no file or token does not match
       _logger.warning('Wrong fileId: $fileId (expected: ${receivingFile?.file.id})');
-      return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'Invalid token');
+      return await request.respondJson(403, message: 'Invalid token');
     }
 
     // begin of actual file transfer
@@ -529,7 +526,7 @@ class ReceiveController {
         createdDirectories: receiveState.createdDirectories,
       );
       if (server.getState().session == null || !allowedStates.contains(server.getState().session!.status)) {
-        return await request.respondJson(500, errorType: TransferError.sessionConflict, message: 'Server is in invalid state');
+        return await request.respondJson(500, message: 'Server is in invalid state');
       }
       server.setState(
         (oldState) => oldState?.copyWith(
@@ -586,7 +583,7 @@ class ReceiveController {
 
     final session = server.getState().session;
     if (session == null) {
-      return await request.respondJson(500, errorType: TransferError.sessionConflict, message: 'Server is in invalid state');
+      return await request.respondJson(500, message: 'Server is in invalid state');
     }
 
     if (allowedStates.contains(session.status) && session.files.values.map((e) => e.status).isFinishedOrError) {
@@ -635,7 +632,7 @@ class ReceiveController {
 
     return server.getState().session?.files[fileId]?.status == FileStatus.finished
         ? await request.respondJson(200)
-        : await request.respondJson(500, errorType: TransferError.fileError, message: 'Could not save file. Check receiving device for more information.');
+        : await request.respondJson(500, message: 'Could not save file. Check receiving device for more information.');
   }
 
   Future<void> _cancelHandler({
@@ -648,11 +645,11 @@ class ReceiveController {
 
       if (!v2 && receiveSession.sender.version != '1.0') {
         // disallow v1 cancel for active v2 sessions
-        return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'No permission');
+        return await request.respondJson(403, message: 'No permission');
       }
 
       if (receiveSession.sender.ip != request.ip) {
-        return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'No permission');
+        return await request.respondJson(403, message: 'No permission');
       }
 
       // require session id for v2
@@ -660,14 +657,14 @@ class ReceiveController {
       if (v2 && receiveSession.status != SessionStatus.waiting) {
         final sessionId = request.uri.queryParameters['sessionId'];
         if (sessionId != receiveSession.sessionId) {
-          return await request.respondJson(403, errorType: TransferError.sessionConflict, message: 'No permission');
+          return await request.respondJson(403, message: 'No permission');
         }
       }
 
       // check if valid state
       final currentStatus = receiveSession.status;
       if (currentStatus != SessionStatus.waiting && currentStatus != SessionStatus.sending) {
-        return await request.respondJson(403, errorType: TransferError.sessionConflict, message: 'No permission');
+        return await request.respondJson(403, message: 'No permission');
       }
 
       _cancelBySender(server);
@@ -683,7 +680,7 @@ class ReceiveController {
 
         final selectedSession = sendSessions.values.firstWhereOrNull((s) => s.remoteSessionId == sessionId);
         if (selectedSession == null) {
-          return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'No permission');
+          return await request.respondJson(403, message: 'No permission');
         }
 
         sendState = selectedSession;
@@ -693,19 +690,19 @@ class ReceiveController {
 
         final onlySession = sendSessions.values.singleOrNull;
         if (onlySession == null) {
-          return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'No permission');
+          return await request.respondJson(403, message: 'No permission');
         }
 
         sendState = onlySession;
       }
 
       if (sendState.target.ip != request.ip) {
-        return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'No permission');
+        return await request.respondJson(403, message: 'No permission');
       }
 
       // check if valid state
       if (sendState.status != SessionStatus.sending) {
-        return await request.respondJson(403, errorType: TransferError.sessionConflict, message: 'No permission');
+        return await request.respondJson(403, message: 'No permission');
       }
 
       server.ref
@@ -746,7 +743,7 @@ class ReceiveController {
       return await request.respondJson(200);
     }
 
-    return await request.respondJson(403, errorType: TransferError.invalidRequest, message: 'Invalid token');
+    return await request.respondJson(403, message: 'Invalid token');
   }
 
   void acceptFileRequest(Map<String, String> fileNameMap) {
@@ -760,22 +757,10 @@ class ReceiveController {
   }
 
   void declineFileRequest() {
-    final session = server.getState().session;
-    final controller = session?.responseHandler;
+    final controller = server.getState().session?.responseHandler;
     if (controller == null || controller.isClosed) {
       return;
     }
-
-    // Set error type before notifying sender
-    server.setState(
-      (oldState) => oldState?.copyWith(
-        session: oldState.session?.copyWith(
-          status: SessionStatus.declined,
-          errorType: TransferError.userRejected,
-          errorMessage: 'File request declined by recipient',
-        ),
-      ),
-    );
 
     controller.add(null);
     controller.close(); // ignore: discarded_futures
@@ -867,8 +852,6 @@ void _cancelBySender(ServerUtils server) {
     (oldState) => oldState?.copyWith(
       session: oldState.session?.copyWith(
         status: SessionStatus.canceledBySender,
-        errorType: TransferError.canceledByRemote,
-        errorMessage: 'Session canceled by sender',
         endTime: DateTime.now().millisecondsSinceEpoch,
       ),
     ),

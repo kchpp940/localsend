@@ -8,7 +8,6 @@ import 'package:common/model/dto/file_dto.dart';
 import 'package:common/model/file_status.dart';
 import 'package:common/model/file_type.dart';
 import 'package:common/model/session_status.dart';
-import 'package:common/model/transfer_error.dart';
 import 'package:common/util/sleep.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
@@ -22,7 +21,6 @@ import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
-import 'package:localsend_app/provider/network/http_error_boundary.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/rust/api/http.dart' as rust_http;
 import 'package:localsend_app/rust/api/model.dart' as rust_model;
@@ -48,6 +46,9 @@ final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState
 
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
+
+  final Map<String, Completer<void>> _pauseCompleters = {};
+  final Map<String, bool> _pausedSessions = {};
 
   @override
   Map<String, SendSessionState> init() {
@@ -109,7 +110,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       startTime: null,
       endTime: null,
       sendingTasks: [],
-      errorType: null,
       errorMessage: null,
     );
 
@@ -159,59 +159,73 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           publicKey: null,
           pin: pin,
         );
-      } on rust_http.RsHttpClientError catch (e) {
-        // Use HTTP error boundary to map all Rust HTTP client errors
-        final boundaryResult = e.toTransferError();
+      } on rust_http.RsHttpClientError_StatusCode catch (e) {
+        switch (e.status) {
+          case 401:
+            invalidPin = true;
 
-        // Handle PIN flow specially
-        if (boundaryResult.errorType == TransferError.invalidPin) {
-          invalidPin = true;
+            // wait until animation is finished
+            await sleepAsync(500);
 
-          // wait until animation is finished
-          await sleepAsync(500);
+            pin = await showDialog<String>(
+              context: Routerino.context, // ignore: use_build_context_synchronously
+              builder: (_) => PinDialog(
+                obscureText: true,
+                showInvalidPin: !pinFirstAttempt,
+              ),
+            );
 
-          pin = await showDialog<String>(
-            context: Routerino.context, // ignore: use_build_context_synchronously
-            builder: (_) => PinDialog(
-              obscureText: true,
-              showInvalidPin: !pinFirstAttempt,
-            ),
-          );
+            pinFirstAttempt = false;
 
-          pinFirstAttempt = false;
-
-          if (pin == null) {
+            if (pin == null) {
+              state = state.updateSession(
+                sessionId: sessionId,
+                state: (s) => s?.copyWith(
+                  status: SessionStatus.canceledBySender,
+                ),
+              );
+              return;
+            }
+            break;
+          case 403:
             state = state.updateSession(
               sessionId: sessionId,
               state: (s) => s?.copyWith(
-                status: SessionStatus.canceledBySender,
+                status: SessionStatus.declined,
               ),
             );
             return;
-          }
-          break;
+          case 409:
+            state = state.updateSession(
+              sessionId: sessionId,
+              state: (s) => s?.copyWith(
+                status: SessionStatus.recipientBusy,
+              ),
+            );
+            return;
+          case 429:
+            state = state.updateSession(
+              sessionId: sessionId,
+              state: (s) => s?.copyWith(
+                status: SessionStatus.tooManyAttempts,
+              ),
+            );
+            return;
+          default:
+            state = state.updateSession(
+              sessionId: sessionId,
+              state: (s) => s?.copyWith(
+                status: SessionStatus.finishedWithErrors,
+                errorMessage: e.humanErrorMessage,
+              ),
+            );
+            return;
         }
-
-        // For all other errors, map directly to session state
-        final status = _mapTransferErrorToSessionStatus(boundaryResult.errorType);
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (s) => s?.copyWith(
-            status: status,
-            errorType: boundaryResult.errorType,
-            errorMessage: boundaryResult.message,
-          ),
-        );
-        return;
       } catch (e) {
-        // Non-HTTP errors use the generic mapper
-        final error = e.toTransferError();
-        final status = _mapTransferErrorToSessionStatus(error);
         state = state.updateSession(
           sessionId: sessionId,
           state: (s) => s?.copyWith(
-            status: status,
-            errorType: error,
+            status: SessionStatus.finishedWithErrors,
             errorMessage: e.humanErrorMessage,
           ),
         );
@@ -465,36 +479,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             fileId: file.file.id,
             progress: 1,
           );
-    } on rust_http.RsHttpClientError catch (e, st) {
-      // Use HTTP error boundary for all Rust HTTP client errors
-      final boundaryResult = e.toTransferError();
-      final status = _mapTransferErrorToSessionStatus(boundaryResult.errorType);
-      if (boundaryResult.errorType.isNetworkRelated || boundaryResult.errorType.isSecurityRelated) {
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (s) => s?.copyWith(
-            status: status,
-            errorType: boundaryResult.errorType,
-            errorMessage: boundaryResult.message,
-          ),
-        );
-      }
-      fileError = boundaryResult.message;
-      _logger.warning('Error while sending file ${file.file.fileName}', e, st);
     } catch (e, st) {
-      // Non-HTTP errors use the generic mapper
-      final error = e.toTransferError();
-      final status = _mapTransferErrorToSessionStatus(error);
-      if (error.isNetworkRelated || error.isSecurityRelated) {
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (s) => s?.copyWith(
-            status: status,
-            errorType: error,
-            errorMessage: e.humanErrorMessage,
-          ),
-        );
-      }
       fileError = e.humanErrorMessage;
       _logger.warning('Error while sending file ${file.file.fileName}', e, st);
     } finally {
@@ -611,6 +596,421 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       state: (s) => s?.copyWith(background: background),
     );
   }
+
+  Future<String> startSessionFromQueue({
+    required Device target,
+    required List<CrossFile> files,
+    required String taskId,
+  }) async {
+    final completer = Completer<String>();
+
+    unawaited(() async {
+      try {
+        final sessionId = _uuid.v4();
+
+        final requestState = SendSessionState(
+          sessionId: sessionId,
+          remoteSessionId: null,
+          background: true,
+          status: SessionStatus.waiting,
+          target: target,
+          files: Map.fromEntries(
+            await Future.wait(
+              files.map((file) async {
+                final id = _uuid.v4();
+                return MapEntry(
+                  id,
+                  SendingFile(
+                    file: FileDto(
+                      id: id,
+                      fileName: file.name,
+                      size: file.size,
+                      fileType: file.fileType,
+                      hash: null,
+                      preview: files.length == 1 && files.first.fileType == FileType.text && files.first.bytes != null
+                          ? utf8.decode(files.first.bytes!)
+                          : null,
+                      metadata: file.lastModified != null || file.lastAccessed != null
+                          ? FileMetadata(
+                              lastModified: file.lastModified,
+                              lastAccessed: file.lastAccessed,
+                            )
+                          : null,
+                    ),
+                    status: FileStatus.queue,
+                    token: null,
+                    thumbnail: file.thumbnail,
+                    asset: file.asset,
+                    path: file.path,
+                    bytes: file.bytes,
+                    errorMessage: null,
+                  ),
+                );
+              }),
+            ),
+          ),
+          startTime: null,
+          endTime: null,
+          sendingTasks: [],
+          errorMessage: null,
+        );
+
+        state = state.updateSession(
+          sessionId: sessionId,
+          state: (_) => requestState,
+        );
+
+        if (!completer.isCompleted) {
+          completer.complete(sessionId);
+        }
+
+        await _handleSession(sessionId, target, requestState);
+      } catch (e) {
+        if (!completer.isCompleted) {
+          completer.completeError(e);
+        }
+      }
+    }());
+
+    return completer.future;
+  }
+
+  Future<void> _handleSession(String sessionId, Device target, SendSessionState requestState) async {
+    final client = ref.read(httpProvider).v2;
+    final originDevice = ref.read(deviceFullInfoProvider);
+
+    final requestDto = rust_model.PrepareUploadRequestDto(
+      info: rust_model.RegisterDto(
+        alias: originDevice.alias,
+        version: originDevice.version,
+        deviceModel: originDevice.deviceModel,
+        deviceType: originDevice.deviceType.toRust(),
+        token: originDevice.fingerprint,
+        port: originDevice.port,
+        protocol: originDevice.https ? rust_model.ProtocolType.https : rust_model.ProtocolType.http,
+        hasWebInterface: originDevice.download,
+      ),
+      files: {
+        for (final entry in requestState.files.entries) entry.key: entry.value.file.toRust(),
+      },
+    );
+
+    rust_http.PrepareUploadResult? response;
+    String? pin;
+    bool pinFirstAttempt = true;
+
+    while (true) {
+      if (_pausedSessions[sessionId] ?? false) {
+        await _waitForResume(sessionId);
+      }
+
+      try {
+        response = await client.prepareUpload(
+          protocol: target.getProtocolType(),
+          ip: target.ip!,
+          port: target.port,
+          payload: requestDto,
+          publicKey: null,
+          pin: pin,
+        );
+        break;
+      } on rust_http.RsHttpClientError_StatusCode catch (e) {
+        if (e.status == 401) {
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (s) => s?.copyWith(
+              status: SessionStatus.canceledBySender,
+              errorMessage: 'PIN required',
+            ),
+          );
+          return;
+        } else if (e.status == 403) {
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (s) => s?.copyWith(status: SessionStatus.declined),
+          );
+          return;
+        } else if (e.status == 409) {
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (s) => s?.copyWith(status: SessionStatus.recipientBusy),
+          );
+          return;
+        } else if (e.status == 429) {
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (s) => s?.copyWith(status: SessionStatus.tooManyAttempts),
+          );
+          return;
+        } else {
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (s) => s?.copyWith(
+              status: SessionStatus.finishedWithErrors,
+              errorMessage: e.humanErrorMessage,
+            ),
+          );
+          return;
+        }
+      } catch (e) {
+        state = state.updateSession(
+          sessionId: sessionId,
+          state: (s) => s?.copyWith(
+            status: SessionStatus.finishedWithErrors,
+            errorMessage: e.humanErrorMessage,
+          ),
+        );
+        return;
+      }
+    }
+
+    if (response == null) {
+      return;
+    }
+
+    final Map<String, String> fileMap;
+    if (response.statusCode == 204) {
+      fileMap = {};
+    } else {
+      try {
+        fileMap = response.response!.files;
+        final remoteSessionId = response.response!.sessionId;
+        state = state.updateSession(
+          sessionId: sessionId,
+          state: (s) => s?.copyWith(remoteSessionId: remoteSessionId),
+        );
+      } catch (e) {
+        state = state.updateSession(
+          sessionId: sessionId,
+          state: (s) => s?.copyWith(
+            status: SessionStatus.finishedWithErrors,
+            errorMessage: e.humanErrorMessage,
+          ),
+        );
+        return;
+      }
+    }
+
+    if (fileMap.isEmpty) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (s) => s?.copyWith(status: SessionStatus.finished),
+      );
+      return;
+    }
+
+    final sendingFiles = {
+      for (final file in requestState.files.values)
+        file.file.id: fileMap.containsKey(file.file.id) ? file.copyWith(token: fileMap[file.file.id]) : file.copyWith(status: FileStatus.skipped),
+    };
+
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.copyWith(
+        status: SessionStatus.sending,
+        files: sendingFiles,
+      ),
+    );
+
+    await _sendLoopWithPauseSupport(sessionId, target, sendingFiles);
+  }
+
+  Future<void> _sendLoopWithPauseSupport(String sessionId, Device target, Map<String, SendingFile> files) async {
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.copyWith(startTime: DateTime.now().millisecondsSinceEpoch),
+    );
+
+    final queue = Queue<SendingFile>()..addAll(files.values);
+    final concurrency = ref.read(parentIsolateProvider).uploadIsolateCount;
+
+    final futures = List.generate(concurrency, (index) async {
+      while (true) {
+        if (_pausedSessions[sessionId] ?? false) {
+          await _waitForResume(sessionId);
+        }
+
+        final file = switch (queue.isEmpty) {
+          true => null,
+          false => queue.removeFirst(),
+        };
+
+        if (file == null) {
+          break;
+        }
+
+        await _sendFileWithPauseSupport(
+          sessionId: sessionId,
+          isolateIndex: index,
+          file: file,
+          isRetry: false,
+        );
+      }
+    });
+
+    await Future.wait(futures);
+
+    _finish(sessionId: sessionId);
+  }
+
+  Future<bool> _sendFileWithPauseSupport({
+    required String sessionId,
+    required int isolateIndex,
+    required SendingFile file,
+    required bool isRetry,
+  }) async {
+    final token = file.token;
+    if (token == null) {
+      return true;
+    }
+
+    final status = state[sessionId]?.status;
+    const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
+    if (status == null || !allowedStates.contains(status)) {
+      return false;
+    }
+
+    if (_pausedSessions[sessionId] ?? false) {
+      await _waitForResume(sessionId);
+    }
+
+    final remoteSessionId = state[sessionId]!.remoteSessionId;
+    final target = state[sessionId]!.target;
+
+    if (isRetry) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (s) => s?.copyWith(
+          status: SessionStatus.sending,
+          files: s.files.map((key, value) {
+            if (key == file.file.id) {
+              return MapEntry(key, value.copyWith(status: FileStatus.queue, errorMessage: null));
+            }
+            return MapEntry(key, value);
+          }),
+        ),
+      );
+    }
+
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.withFileStatus(file.file.id, FileStatus.sending, null),
+    );
+
+    final taskResult = ref
+        .redux(parentIsolateProvider)
+        .dispatchTakeResult(
+          IsolateHttpUploadAction(
+            isolateIndex: isolateIndex,
+            remoteSessionId: remoteSessionId,
+            remoteFileToken: token,
+            fileId: file.file.id,
+            filePath: file.path,
+            fileBytes: file.bytes,
+            mime: file.file.lookupMime(),
+            fileSize: file.file.size,
+            device: target,
+          ),
+        );
+
+    String? fileError;
+    try {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (s) => s?.copyWith(
+          sendingTasks: [
+            ...?s.sendingTasks,
+            SendingTask(
+              isolateIndex: isolateIndex,
+              taskId: taskResult.taskId,
+            ),
+          ],
+        ),
+      );
+
+      await for (final progress in taskResult.progress) {
+        if (_pausedSessions[sessionId] ?? false) {
+          _cancelRunningRequest(isolateIndex, taskResult.taskId);
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (s) => s?.withFileStatus(file.file.id, FileStatus.queue, null),
+          );
+          return false;
+        }
+
+        ref
+            .notifier(progressProvider)
+            .setProgress(
+              sessionId: sessionId,
+              fileId: file.file.id,
+              progress: progress,
+            );
+      }
+
+      ref
+          .notifier(progressProvider)
+          .setProgress(
+            sessionId: sessionId,
+            fileId: file.file.id,
+            progress: 1,
+          );
+    } catch (e, st) {
+      fileError = e.humanErrorMessage;
+    } finally {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (s) => s?.copyWith(
+          sendingTasks: s.sendingTasks?.where((task) => !(task.isolateIndex == isolateIndex && task.taskId == taskResult.taskId)).toList(),
+        ),
+      );
+    }
+
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.withFileStatus(file.file.id, fileError != null ? FileStatus.failed : FileStatus.finished, fileError),
+    );
+
+    if (isRetry) {
+      final state = this.state[sessionId];
+      if (state != null && state.files.values.map((e) => e.status).isFinishedOrError) {
+        _finish(sessionId: sessionId);
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  Future<void> _waitForResume(String sessionId) async {
+    final completer = _pauseCompleters.putIfAbsent(sessionId, () => Completer<void>());
+    await completer.future;
+  }
+
+  void _cancelRunningRequest(int isolateIndex, int taskId) {
+    ref
+        .redux(parentIsolateProvider)
+        .dispatch(
+          IsolateHttpUploadCancelAction(
+            isolateIndex: isolateIndex,
+            taskId: taskId,
+          ),
+        );
+  }
+
+  void pauseSession(String sessionId) {
+    _pausedSessions[sessionId] = true;
+    final sessionState = state[sessionId];
+    if (sessionState != null) {
+      for (final task in sessionState.sendingTasks ?? <SendingTask>[]) {
+        _cancelRunningRequest(task.isolateIndex, task.taskId);
+      }
+    }
+  }
+
+  void resumeSession(String sessionId) {
+    _pausedSessions[sessionId] = false;
+    _pauseCompleters.remove(sessionId)?.complete();
+  }
 }
 
 extension on Map<String, SendSessionState> {
@@ -675,38 +1075,5 @@ String? _parseErrorMessage(Object? body) {
     return (jsonDecode(body) as Map)['message'];
   } catch (_) {
     return null;
-  }
-}
-
-/// Maps a [TransferError] to the corresponding [SessionStatus].
-SessionStatus _mapTransferErrorToSessionStatus(TransferError error) {
-  switch (error) {
-    case TransferError.userRejected:
-      return SessionStatus.declined;
-    case TransferError.recipientBusy:
-      return SessionStatus.recipientBusy;
-    case TransferError.tooManyAttempts:
-      return SessionStatus.tooManyAttempts;
-    case TransferError.invalidPin:
-      return SessionStatus.tooManyAttempts;
-    case TransferError.connectionFailed:
-    case TransferError.networkError:
-      return SessionStatus.connectionFailed;
-    case TransferError.tlsError:
-    case TransferError.tlsCertificateInvalid:
-    case TransferError.tlsCertificateUnknown:
-    case TransferError.tlsHandshakeFailure:
-    case TransferError.tlsHostnameMismatch:
-      return SessionStatus.securityError;
-    case TransferError.sessionConflict:
-      return SessionStatus.recipientBusy;
-    case TransferError.canceledByRemote:
-      return SessionStatus.canceledByReceiver;
-    case TransferError.canceledByLocal:
-      return SessionStatus.canceledBySender;
-    case TransferError.fileError:
-    case TransferError.invalidRequest:
-    case TransferError.unknown:
-      return SessionStatus.finishedWithErrors;
   }
 }

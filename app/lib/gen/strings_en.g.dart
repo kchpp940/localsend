@@ -451,12 +451,6 @@ class TranslationsSendPageEn {
 
   /// en: 'The recipient is busy with another request.'
   String get busy => 'The recipient is busy with another request.';
-
-  /// en: 'Connection to the device failed.'
-  String get connectionFailed => 'Connection to the device failed.';
-
-  /// en: 'Security error occurred. Please check certificate settings.'
-  String get securityError => 'Security error occurred. Please check certificate settings.';
 }
 
 // Path: progressPage
@@ -1770,10 +1764,4 @@ class TranslationsProgressPageTotalTitleEn {
 
   /// en: 'Canceled by receiver'
   String get canceledReceiver => 'Canceled by receiver';
-
-  /// en: 'Connection failed'
-  String get connectionFailed => 'Connection failed';
-
-  /// en: 'Security error'
-  String get securityError => 'Security error';
 }

@@ -1,6 +1,5 @@
 import 'package:common/model/device.dart';
 import 'package:common/model/session_status.dart';
-import 'package:common/model/transfer_error.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
@@ -26,7 +25,6 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   final int? endTime;
 
   final List<SendingTask>? sendingTasks; // used to cancel tasks
-  final TransferError? errorType;
   final String? errorMessage;
 
   const SendSessionState({
@@ -39,7 +37,6 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
     required this.startTime,
     required this.endTime,
     required this.sendingTasks,
-    required this.errorType,
     required this.errorMessage,
   });
 

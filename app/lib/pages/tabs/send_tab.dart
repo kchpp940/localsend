@@ -1,18 +1,20 @@
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:collection/collection.dart';
 import 'package:common/model/device.dart';
-import 'package:common/model/session_status.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/send_mode.dart';
+import 'package:localsend_app/model/state/send/send_queue_task.dart';
+import 'package:localsend_app/model/state/send/send_queue_task_status.dart';
 import 'package:localsend_app/pages/selected_files_page.dart';
+import 'package:localsend_app/pages/send_queue_page.dart';
 import 'package:localsend_app/pages/tabs/send_tab_vm.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
-import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_queue_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -25,7 +27,6 @@ import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
 import 'package:localsend_app/widget/dialogs/send_mode_help_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
-import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
 import 'package:localsend_app/widget/list_tile/device_placeholder_list_tile.dart';
 import 'package:localsend_app/widget/opacity_slideshow.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
@@ -45,7 +46,7 @@ class SendTab extends StatelessWidget {
   Widget build(BuildContext context) {
     return ViewModelBuilder(
       provider: (ref) => sendTabVmProvider,
-      init: (context) async => context.global.dispatchAsync(SendTabInitAction(context)), // ignore: discarded_futures
+      init: (context) async => context.global.dispatchAsync(SendTabInitAction(context)),
       builder: (context, vm) {
         final sizingInformation = SizingInformation(MediaQuery.sizeOf(context).width);
         final buttonWidth = sizingInformation.isDesktop ? BigButton.desktopWidth : BigButton.mobileWidth;
@@ -144,7 +145,6 @@ class SendTab extends StatelessWidget {
                                 ),
                                 onPressed: () async {
                                   if (_options.length == 1) {
-                                    // open directly
                                     await ref.global.dispatchAsync(
                                       PickFileAction(
                                         option: _options.first,
@@ -196,6 +196,10 @@ class SendTab extends StatelessWidget {
                         child: const Icon(Icons.favorite),
                       ),
                     ),
+                    _QueueButton(
+                      taskCount: vm.queueTaskCount,
+                      onPressed: () async => vm.openQueuePage(context),
+                    ),
                     _SendModeButton(
                       onSelect: (mode) async => vm.onTapSendMode(context, mode),
                     ),
@@ -215,20 +219,12 @@ class SendTab extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
                     child: Hero(
                       tag: 'device-${device.ip}',
-                      child: vm.sendMode == SendMode.multiple
-                          ? _MultiSendDeviceListTile(
-                              device: device,
-                              isFavorite: favoriteEntry != null,
-                              nameOverride: favoriteEntry?.alias,
-                              vm: vm,
-                            )
-                          : DeviceListTile(
-                              device: device,
-                              isFavorite: favoriteEntry != null,
-                              nameOverride: favoriteEntry?.alias,
-                              onFavoriteTap: () async => await vm.onToggleFavorite(context, device),
-                              onTap: () async => await vm.onTapDevice(context, device),
-                            ),
+                      child: _QueueDeviceListTile(
+                        device: device,
+                        isFavorite: favoriteEntry != null,
+                        nameOverride: favoriteEntry?.alias,
+                        vm: vm,
+                      ),
                     ),
                   );
                 }),
@@ -270,7 +266,6 @@ class SendTab extends StatelessWidget {
                 const SizedBox(height: 50),
               ],
             ),
-            // make the top draggable on Desktop
             checkPlatform([TargetPlatform.macOS])
                 ? SizedBox(height: 50, child: MoveWindow())
                 : SizedBox(
@@ -284,8 +279,6 @@ class SendTab extends StatelessWidget {
   }
 }
 
-/// A button that opens a popup menu to select [T].
-/// This is used for the scan button and the send mode button.
 class _CircularPopupButton<T> extends StatelessWidget {
   final String tooltip;
   final PopupMenuItemBuilder<T> itemBuilder;
@@ -323,7 +316,6 @@ class _CircularPopupButton<T> extends StatelessWidget {
   }
 }
 
-/// The scan button that uses [_CircularPopupButton].
 class _ScanButton extends StatelessWidget {
   final List<String> ips;
 
@@ -394,7 +386,6 @@ class _ScanButton extends StatelessWidget {
   }
 }
 
-/// A separate widget, so it gets the latest data from provider.
 class _RotatingSyncIcon extends StatelessWidget {
   final String ip;
 
@@ -523,70 +514,199 @@ class _SendModeButton extends StatelessWidget {
   }
 }
 
-/// An advanced list tile which shows the progress of the file transfer.
-class _MultiSendDeviceListTile extends StatelessWidget {
+class _QueueDeviceListTile extends StatelessWidget {
   final Device device;
   final bool isFavorite;
   final String? nameOverride;
   final SendTabVm vm;
 
-  const _MultiSendDeviceListTile({
+  const _QueueDeviceListTile({
     required this.device,
     required this.isFavorite,
     required this.nameOverride,
     required this.vm,
   });
 
+  String? _getStatusText(SendQueueTaskStatus status) {
+    switch (status) {
+      case SendQueueTaskStatus.queued:
+        return t.sendQueuePage.status.queued;
+      case SendQueueTaskStatus.running:
+        return t.sendQueuePage.status.running;
+      case SendQueueTaskStatus.paused:
+        return t.sendQueuePage.status.paused;
+      case SendQueueTaskStatus.completed:
+        return t.sendQueuePage.status.completed;
+      case SendQueueTaskStatus.failed:
+        return t.sendQueuePage.status.failed;
+      case SendQueueTaskStatus.canceled:
+        return t.sendQueuePage.status.canceled;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final session = ref.watch(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
+    final queueState = ref.watch(sendQueueProvider);
+    final deviceTasks = queueState.getTasksByDevice(device.fingerprint);
+    final activeTask = deviceTasks.firstWhereOrNull((t) => t.status.isActive);
+    final latestTask = deviceTasks.isNotEmpty ? deviceTasks.last : null;
+
     final double? progress;
-    if (session != null) {
-      final files = session.files.values.where((f) => f.token != null);
-      final progressNotifier = ref.watch(progressProvider);
-      final currBytes = files.fold<int>(
-        0,
-        (prev, curr) => prev + ((progressNotifier.getProgress(sessionId: session.sessionId, fileId: curr.file.id) * curr.file.size).round()),
-      );
-      final totalBytes = files.fold<int>(0, (prev, curr) => prev + curr.file.size);
-      progress = totalBytes == 0 ? 0 : currBytes / totalBytes;
+    final String? statusText;
+
+    // 优先使用 task 中归档的最终进度
+    if (latestTask != null && latestTask.status.isFinished) {
+      progress = latestTask.finalProgress;
+      statusText = _getStatusText(latestTask.status);
+    } else if (activeTask != null) {
+      // 运行中的任务也从 task 的状态获取，不直接读 session
+      progress = null; // 实时进度由队列页面显示
+      statusText = _getStatusText(activeTask.status);
     } else {
       progress = null;
+      statusText = null;
     }
-    return DeviceListTile(
-      device: device,
-      info: session?.status.humanString,
-      progress: progress,
-      isFavorite: isFavorite,
-      nameOverride: nameOverride,
-      onFavoriteTap: device.ip == null ? null : () async => await vm.onToggleFavorite(context, device),
-      onTap: () async => await vm.onTapDeviceMultiSend(context, device),
+
+    return InkWell(
+      onTap: () async => await vm.onTapDevice(context, device),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Icon(device.deviceType.icon, size: 46),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          nameOverride ?? device.alias,
+                          style: const TextStyle(fontSize: 20),
+                        ),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          runSpacing: 5,
+                          spacing: 10,
+                          children: [
+                            if (device.ip != null)
+                              const Text('LAN • HTTP', style: TextStyle(color: Colors.grey))
+                            else
+                              const Text('WebRTC', style: TextStyle(color: Colors.grey)),
+                            if (device.deviceModel != null)
+                              Text(device.deviceModel!, style: const TextStyle(color: Colors.grey)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (device.ip != null)
+                    IconButton(
+                      icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border),
+                      onPressed: () async => await vm.onToggleFavorite(context, device),
+                    ),
+                  Tooltip(
+                    message: t.sendTab.addToQueue,
+                    child: IconButton(
+                      icon: const Icon(Icons.add_to_queue),
+                      onPressed: vm.selectedFiles.isEmpty
+                          ? null
+                          : () async {
+                              await vm.addToQueue(device);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(t.sendTab.addedToQueue),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              }
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              if (progress != null || statusText != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (progress != null)
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(9999),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 4,
+                          ),
+                        ),
+                      ),
+                    if (statusText != null) ...[
+                      const SizedBox(width: 10),
+                      Text(
+                        statusText,
+                        style: const TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-extension on SessionStatus {
-  String? get humanString {
-    switch (this) {
-      case SessionStatus.waiting:
-        return t.sendPage.waiting;
-      case SessionStatus.recipientBusy:
-        return t.sendPage.busy;
-      case SessionStatus.declined:
-        return t.sendPage.rejected;
-      case SessionStatus.tooManyAttempts:
-        return t.sendPage.tooManyAttempts;
-      case SessionStatus.sending:
-        return null;
-      case SessionStatus.finished:
-        return t.general.finished;
-      case SessionStatus.finishedWithErrors:
-        return t.progressPage.total.title.finishedError;
-      case SessionStatus.canceledBySender:
-        return t.progressPage.total.title.canceledSender;
-      case SessionStatus.canceledByReceiver:
-        return t.progressPage.total.title.canceledReceiver;
-    }
+class _QueueButton extends StatelessWidget {
+  final int taskCount;
+  final VoidCallback onPressed;
+
+  const _QueueButton({
+    required this.taskCount,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: t.sendTab.queue,
+      child: Stack(
+        children: [
+          CustomIconButton(
+            onPressed: onPressed,
+            child: const Icon(Icons.queue),
+          ),
+          if (taskCount > 0)
+            Positioned(
+              right: 0,
+              top: 0,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                constraints: const BoxConstraints(
+                  minWidth: 16,
+                  minHeight: 16,
+                ),
+                child: Text(
+                  '$taskCount',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onPrimary,
+                    fontSize: 10,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }

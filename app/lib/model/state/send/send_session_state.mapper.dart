@@ -65,11 +65,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
       v.sendingTasks;
   static const Field<SendSessionState, List<SendingTask>> _f$sendingTasks =
       Field('sendingTasks', _$sendingTasks);
-  static TransferError? _$errorType(SendSessionState v) => v.errorType;
-  static const Field<SendSessionState, TransferError> _f$errorType = Field(
-    'errorType',
-    _$errorType,
-  );
   static String? _$errorMessage(SendSessionState v) => v.errorMessage;
   static const Field<SendSessionState, String> _f$errorMessage = Field(
     'errorMessage',
@@ -87,7 +82,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
     #startTime: _f$startTime,
     #endTime: _f$endTime,
     #sendingTasks: _f$sendingTasks,
-    #errorType: _f$errorType,
     #errorMessage: _f$errorMessage,
   };
 
@@ -102,7 +96,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
       startTime: data.dec(_f$startTime),
       endTime: data.dec(_f$endTime),
       sendingTasks: data.dec(_f$sendingTasks),
-      errorType: data.dec(_f$errorType),
       errorMessage: data.dec(_f$errorMessage),
     );
   }
@@ -189,7 +182,6 @@ abstract class SendSessionStateCopyWith<$R, $In extends SendSessionState, $Out>
     int? startTime,
     int? endTime,
     List<SendingTask>? sendingTasks,
-    TransferError? errorType,
     String? errorMessage,
   });
   SendSessionStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -240,7 +232,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
     Object? startTime = $none,
     Object? endTime = $none,
     Object? sendingTasks = $none,
-    Object? errorType = $none,
     Object? errorMessage = $none,
   }) => $apply(
     FieldCopyWithData({
@@ -253,7 +244,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
       if (startTime != $none) #startTime: startTime,
       if (endTime != $none) #endTime: endTime,
       if (sendingTasks != $none) #sendingTasks: sendingTasks,
-      if (errorType != $none) #errorType: errorType,
       if (errorMessage != $none) #errorMessage: errorMessage,
     }),
   );
@@ -268,7 +258,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
     startTime: data.get(#startTime, or: $value.startTime),
     endTime: data.get(#endTime, or: $value.endTime),
     sendingTasks: data.get(#sendingTasks, or: $value.sendingTasks),
-    errorType: data.get(#errorType, or: $value.errorType),
     errorMessage: data.get(#errorMessage, or: $value.errorMessage),
   );
 

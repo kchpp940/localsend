@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:common/model/device.dart';
-import 'package:common/model/file_status.dart';
+import 'package:common/model/file_type.dart';
 import 'package:common/model/session_status.dart';
-import 'package:common/model/transfer_error.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
 
@@ -46,9 +45,6 @@ class ReceiveSessionState with ReceiveSessionStateMappable implements SessionSta
 
   final StreamController<Map<String, String>?>? responseHandler;
 
-  final TransferError? errorType;
-  final String? errorMessage;
-
   const ReceiveSessionState({
     required this.sessionId,
     required this.status,
@@ -62,8 +58,6 @@ class ReceiveSessionState with ReceiveSessionStateMappable implements SessionSta
     required this.saveToGallery,
     required this.createdDirectories,
     required this.responseHandler,
-    required this.errorType,
-    required this.errorMessage,
   });
 
   /// Returns the message of this request if this is a "message request".
