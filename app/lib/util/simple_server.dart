@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:common/model/transfer_error.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/util/user_agent_analyzer.dart';
 
@@ -92,11 +93,25 @@ extension RequestExt on HttpRequest {
   ///
   /// Usage:
   /// respondJson(200, message: 'Hello World')
-  Future<void> respondJson(int code, {String? message, Map<String, dynamic>? body}) async {
+  /// respondJson(403, errorType: TransferError.userRejected, message: 'File request declined')
+  Future<void> respondJson(int code, {String? message, TransferError? errorType, Map<String, dynamic>? body}) async {
+    final Map<String, dynamic> responseBody;
+    if (body != null) {
+      responseBody = body;
+    } else {
+      responseBody = <String, dynamic>{};
+      if (message != null) {
+        responseBody['message'] = message;
+      }
+      if (errorType != null) {
+        responseBody['errorType'] = errorType.code;
+      }
+    }
+
     response
       ..statusCode = code
       ..headers.contentType = ContentType.json
-      ..write(jsonEncode(message != null ? {'message': message} : (body ?? {})));
+      ..write(jsonEncode(responseBody));
 
     await response.close();
   }

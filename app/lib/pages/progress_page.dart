@@ -5,6 +5,7 @@ import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:common/model/dto/file_dto.dart';
 import 'package:common/model/file_status.dart';
 import 'package:common/model/session_status.dart';
+import 'package:common/model/transfer_error.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
@@ -60,6 +61,38 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   Timer? _wakelockPlusTimer;
 
   bool _advanced = false;
+
+  String _getErrorSummary(TransferError error) {
+    switch (error) {
+      case TransferError.userRejected:
+        return t.sendPage.rejected;
+      case TransferError.recipientBusy:
+        return t.sendPage.busy;
+      case TransferError.tooManyAttempts:
+        return t.sendPage.tooManyAttempts;
+      case TransferError.invalidPin:
+        return t.web.invalidPin;
+      case TransferError.connectionFailed:
+      case TransferError.networkError:
+        return t.sendPage.connectionFailed;
+      case TransferError.tlsError:
+      case TransferError.tlsCertificateInvalid:
+      case TransferError.tlsCertificateUnknown:
+      case TransferError.tlsHandshakeFailure:
+      case TransferError.tlsHostnameMismatch:
+        return t.sendPage.securityError;
+      case TransferError.sessionConflict:
+        return t.sendPage.busy;
+      case TransferError.canceledByRemote:
+        return t.progressPage.total.title.canceledReceiver;
+      case TransferError.canceledByLocal:
+        return t.progressPage.total.title.canceledSender;
+      case TransferError.fileError:
+      case TransferError.invalidRequest:
+      case TransferError.unknown:
+        return t.general.error;
+    }
+  }
 
   @override
   void initState() {
@@ -295,12 +328,30 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
                 if (index == 1) {
                   // error card
-                  final errorMessage = sendSession?.errorMessage;
-                  if (errorMessage == null) {
+                  final errorType = sendSession?.errorType ?? receiveSession?.errorType;
+                  final errorMessage = sendSession?.errorMessage ?? receiveSession?.errorMessage;
+                  if (errorType == null && errorMessage == null) {
                     return Container();
                   }
 
-                  return SelectableText(errorMessage, style: TextStyle(color: Theme.of(context).colorScheme.warning));
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (errorType != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            _getErrorSummary(errorType),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.warning,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      if (errorMessage != null)
+                        SelectableText(errorMessage, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
+                    ],
+                  );
                 }
 
                 final file = _files[index - 2];
@@ -588,6 +639,10 @@ extension on SessionStatus {
         return t.progressPage.total.title.canceledSender;
       case SessionStatus.canceledByReceiver:
         return t.progressPage.total.title.canceledReceiver;
+      case SessionStatus.connectionFailed:
+        return t.progressPage.total.title.connectionFailed;
+      case SessionStatus.securityError:
+        return t.progressPage.total.title.securityError;
       default:
         return '';
     }

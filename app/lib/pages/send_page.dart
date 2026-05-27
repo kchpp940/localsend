@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:common/model/device.dart';
 import 'package:common/model/session_status.dart';
+import 'package:common/model/transfer_error.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -132,12 +133,8 @@ class _SendPageState extends State<SendPage> with Refena {
                         delay: const Duration(milliseconds: 400),
                         child: Column(
                           children: [
-                            switch (sendState.status) {
-                              SessionStatus.waiting => Padding(
-                                padding: const EdgeInsets.only(bottom: 20),
-                                child: Text(t.sendPage.waiting, textAlign: TextAlign.center),
-                              ),
-                              SessionStatus.declined => Padding(
+                            switch (sendState.errorType) {
+                              TransferError.userRejected => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(
                                   t.sendPage.rejected,
@@ -145,7 +142,7 @@ class _SendPageState extends State<SendPage> with Refena {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
-                              SessionStatus.tooManyAttempts => Padding(
+                              TransferError.tooManyAttempts => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(
                                   t.sendPage.tooManyAttempts,
@@ -153,7 +150,7 @@ class _SendPageState extends State<SendPage> with Refena {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
-                              SessionStatus.recipientBusy => Padding(
+                              TransferError.recipientBusy => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(
                                   t.sendPage.busy,
@@ -161,7 +158,51 @@ class _SendPageState extends State<SendPage> with Refena {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
-                              SessionStatus.finishedWithErrors => Padding(
+                              TransferError.connectionFailed || TransferError.networkError => Padding(
+                                padding: const EdgeInsets.only(bottom: 20),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(t.sendPage.connectionFailed, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
+                                    if (sendState.errorMessage != null)
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Theme.of(context).colorScheme.warning,
+                                        ),
+                                        onPressed: () async => showDialog(
+                                          context: context,
+                                          builder: (_) => ErrorDialog(error: sendState.errorMessage!),
+                                        ),
+                                        child: const Icon(Icons.info),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              TransferError.tlsError ||
+                              TransferError.tlsCertificateInvalid ||
+                              TransferError.tlsCertificateUnknown ||
+                              TransferError.tlsHandshakeFailure ||
+                              TransferError.tlsHostnameMismatch => Padding(
+                                padding: const EdgeInsets.only(bottom: 20),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(t.sendPage.securityError, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
+                                    if (sendState.errorMessage != null)
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Theme.of(context).colorScheme.warning,
+                                        ),
+                                        onPressed: () async => showDialog(
+                                          context: context,
+                                          builder: (_) => ErrorDialog(error: sendState.errorMessage!),
+                                        ),
+                                        child: const Icon(Icons.info),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              TransferError.fileError || TransferError.unknown || TransferError.invalidRequest => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -181,7 +222,12 @@ class _SendPageState extends State<SendPage> with Refena {
                                   ],
                                 ),
                               ),
-                              _ => const SizedBox(),
+                              _ => sendState.status == SessionStatus.waiting
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(bottom: 20),
+                                      child: Text(t.sendPage.waiting, textAlign: TextAlign.center),
+                                    )
+                                  : const SizedBox(),
                             },
                             Center(
                               child: FilledButton.icon(
