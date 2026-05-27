@@ -43,6 +43,7 @@ import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
+import 'package:localsend_app/util/native/notification_helper.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/util/rhttp.dart';
@@ -117,6 +118,13 @@ Future<RefenaContainer> preInit(List<String> args) async {
       await initTray();
     } catch (e) {
       _logger.warning('Initializing tray failed: $e');
+    }
+
+    // initialize system notifications AFTER i18n has been initialized
+    try {
+      await initNotifications();
+    } catch (e) {
+      _logger.warning('Initializing notifications failed: $e');
     }
 
     // initialize size and position

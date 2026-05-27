@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
+import 'package:localsend_app/model/state/server/receive_request.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
@@ -29,6 +30,7 @@ import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/receive_request_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/controller/common.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
@@ -285,59 +287,84 @@ class ReceiveController {
             .redux(receiveHistoryProvider)
             .dispatchAsync(
               AddHistoryEntryAction(
-              entryId: const Uuid().v4(),
-              fileName: message,
-              fileType: FileType.text,
-              path: null,
-              directoryPath: null,
-              savedToGallery: false,
-              isMessage: true,
-              fileSize: utf8.encode(message).length,
-              senderAlias: server.getState().session!.senderAlias,
-              senderFingerprint: server.getState().session!.sender.fingerprint,
-              senderIp: server.getState().session!.sender.ip,
-              timestamp: DateTime.now().toUtc(),
-            ),
+                entryId: const Uuid().v4(),
+                fileName: message,
+                fileType: FileType.text,
+                path: null,
+                savedToGallery: false,
+                isMessage: true,
+                fileSize: utf8.encode(message).length,
+                senderAlias: server.getState().session!.senderAlias,
+                timestamp: DateTime.now().toUtc(),
+              ),
             );
       }
 
+      // Register a unified ReceiveRequest that both the notification and the
+      // receive page will operate on. The callbacks feed the existing
+      // streamController so the rest of the HTTP response flow is unchanged.
+      final session = server.getState().session!;
+      final receiveRequest = ReceiveRequest(
+        requestId: sessionId,
+        source: ReceiveRequestSource.http,
+        sender: session.sender,
+        senderAlias: session.senderAlias,
+        files: session.files.values.map((f) => f.file).toList(),
+        message: message,
+        onAccept: (selection) async {
+          acceptFileRequest(selection);
+        },
+        onDecline: () async {
+          declineFileRequest();
+        },
+        onClose: () async {
+          closeSession();
+        },
+      );
+      server.ref.notifier(receiveRequestProvider).registerRequest(receiveRequest);
+
       final receiveProvider = ViewProvider((ref) {
-        final session = ref.watch(serverProvider.select((state) => state?.session));
+        final request = ref.watch(receiveRequestProvider);
+        final serverSession = ref.watch(serverProvider.select((state) => state?.session));
         return ReceivePageVm(
-          status: session?.status,
-          sender: session?.sender ?? Device.empty,
+          status: serverSession?.status,
+          sender: request?.sender ?? Device.empty,
           showSenderInfo: true,
-          files: session?.files.values.map((f) => f.file).toList() ?? [],
-          message: message,
+          files: request?.files ?? [],
+          message: request?.message,
           onAccept: () async {
-            if (message != null) {
-              // accept nothing
-              ref.notifier(serverProvider).acceptFileRequest({});
+            final currentRequest = ref.read(receiveRequestProvider);
+            if (currentRequest == null) {
               return;
             }
 
-            final sessionId = ref.read(serverProvider)?.session?.sessionId;
-            if (sessionId == null) {
+            if (message != null) {
+              // accept nothing (message-only transfer)
+              await ref.notifier(receiveRequestProvider).acceptRequest({});
               return;
             }
 
             final selectedFiles = ref.read(selectedReceivingFilesProvider);
-            ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
+            await ref.notifier(receiveRequestProvider).acceptRequest(selectedFiles);
 
-            await Routerino.context.pushAndRemoveUntilImmediately(
-              removeUntil: ReceivePage,
-              builder: () => ProgressPage(
-                showAppBar: false,
-                closeSessionOnClose: true,
-                sessionId: sessionId,
-              ),
-            );
+            final currentSessionId = ref.read(serverProvider)?.session?.sessionId;
+            if (currentSessionId != null) {
+              await Routerino.context.pushAndRemoveUntilImmediately(
+                removeUntil: ReceivePage,
+                builder: () => ProgressPage(
+                  showAppBar: false,
+                  closeSessionOnClose: true,
+                  sessionId: currentSessionId,
+                ),
+              );
+            }
           },
-          onDecline: () {
-            ref.notifier(serverProvider).declineFileRequest();
+          onDecline: () async {
+            await ref.notifier(receiveRequestProvider).declineRequest();
           },
-          onClose: () {
-            ref.notifier(serverProvider).closeSession();
+          onClose: () async {
+            final currentRequest = ref.read(receiveRequestProvider);
+            await currentRequest?.onClose?.call();
           },
         );
       });
@@ -552,13 +579,10 @@ class ReceiveController {
               fileName: receivingFile.desiredName!,
               fileType: receivingFile.file.fileType,
               path: filePath,
-              directoryPath: savedToGallery ? null : receiveState.destinationDirectory,
               savedToGallery: savedToGallery,
               isMessage: false,
               fileSize: receivingFile.file.size,
               senderAlias: receiveState.senderAlias,
-              senderFingerprint: receiveState.sender.fingerprint,
-              senderIp: receiveState.sender.ip,
               timestamp: DateTime.now().toUtc(),
             ),
           );
@@ -760,6 +784,9 @@ class ReceiveController {
 
     controller.add(fileNameMap);
     controller.close(); // ignore: discarded_futures
+
+    // Request state is already cleared by receiveRequestProvider when
+    // acceptRequest() was called. The notification is dismissed there too.
   }
 
   void declineFileRequest() {
@@ -839,6 +866,8 @@ class ReceiveController {
       ),
     );
     server.ref.notifier(progressProvider).removeSession(sessionId);
+    // Also clear the unified receive request if it matches this session.
+    server.ref.notifier(receiveRequestProvider).clearRequest();
   }
 }
 

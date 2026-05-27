@@ -59,8 +59,7 @@
     "selection": {
       "title": "选择",
       "files": "文件：{files}",
-      "size": "大小：{size}",
-      "fromHistory": "来自历史"
+      "size": "大小：{size}"
     },
     "picker": {
       "file": "文件",
@@ -181,49 +180,11 @@
     "openFolder": "打开目录",
     "deleteHistory": "删除历史记录",
     "empty": "无历史记录。",
-    "noResults": "未找到匹配的记录。",
-    "searchHint": "按文件名或设备搜索...",
-    "selectAll": "全选",
-    "batchSelect": "批量选择",
-    "cleanupInvalid": "清理失效记录",
-    "fileMissing": "文件已丢失",
     "entryActions": {
       "open": "打开文件",
       "showInFolder": "在文件管理器中显示",
-      "resend": "重新发送",
       "info": "信息",
       "deleteFromHistory": "从历史记录中删除"
-    },
-    "batchActions": {
-      "openFolders": "打开所在目录",
-      "resend": "重新发送选中",
-      "delete": "删除选中"
-    },
-    "resendResult": {
-      "title": "重新发送结果",
-      "added": "已添加",
-      "duplicates": "重复",
-      "invalid": "无效",
-      "goToSend": "前往发送",
-      "successTitle": "成功添加",
-      "messageTitle": "文本消息",
-      "duplicateTitle": "重复文件",
-      "invalidTitle": "无效文件",
-      "success": "已成功将 {count, plural, one{# 项} other{# 项}} 添加到发送队列",
-      "partial": "已添加 {success}/{total} 项。{invalid, plural, =0{} one{# 项} other{# 项}} 无效。",
-      "loading": "正在准备重新发送的文件..."
-    },
-    "filters": {
-      "title": "筛选条件",
-      "reset": "重置",
-      "device": "设备",
-      "fileType": "文件类型",
-      "timeRange": "时间范围",
-      "startDate": "开始日期",
-      "endDate": "结束日期",
-      "saveLocation": "保存位置",
-      "showInvalidOnly": "仅显示失效记录（文件丢失）",
-      "results": "结果：{count}"
     }
   },
   "apkPickerPage": {
@@ -521,6 +482,17 @@
     "open": "@:general.open",
     "close": "退出 LocalSend",
     "closeWindows": "退出"
+  },
+  "notification": {
+    "@info": "System notifications shown on desktop (Windows / macOS / Linux) when a new file or message request arrives while the app is not focused.",
+    "incomingFilesTitle": "收到文件",
+    "incomingFilesBody": {
+      "one": "{sender} 想给你发送 1 个文件",
+      "other": "{sender} 想给你发送 {n} 个文件"
+    },
+    "incomingMessageTitle": "{sender} 发来了消息",
+    "later": "稍后处理",
+    "open": "打开 LocalSend"
   },
   "web": {
     "waiting": "@:sendPage.waiting",

@@ -19,8 +19,6 @@ class CrossFile with CrossFileMappable {
   final List<int>? bytes; // if type message, then UTF-8 encoded
   final DateTime? lastModified;
   final DateTime? lastAccessed;
-  final bool fromHistory;
-  final String? historyEntryId;
 
   const CrossFile({
     required this.name,
@@ -32,13 +30,11 @@ class CrossFile with CrossFileMappable {
     required this.bytes,
     required this.lastModified,
     required this.lastAccessed,
-    this.fromHistory = false,
-    this.historyEntryId,
   });
 
   /// Custom toString() to avoid printing the bytes.
   @override
   String toString() {
-    return 'CrossFile(name: $name, fileType: $fileType, size: $size, thumbnail: ${thumbnail != null ? thumbnail!.length : 'null'}, asset: $asset, path: $path, bytes: ${bytes != null ? bytes!.length : 'null'}, fromHistory: $fromHistory)';
+    return 'CrossFile(name: $name, fileType: $fileType, size: $size, thumbnail: ${thumbnail != null ? thumbnail!.length : 'null'}, asset: $asset, path: $path, bytes: ${bytes != null ? bytes!.length : 'null'})';
   }
 }

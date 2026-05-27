@@ -49,11 +49,16 @@ class _TrayWatcherState extends State<TrayWatcher> with TrayListener {
 
   @override
   void onTrayMenuItemClick(MenuItem menuItem) async {
+    // Route through the unified tray click handler. It returns true if the
+    // event was consumed (e.g. open/accept/decline/later), and false for
+    // events we need to handle here (e.g. close).
+    final handled = await handleTrayClick(menuItem.key);
+    if (handled) {
+      return;
+    }
+
     final entry = TrayEntry.values.firstWhereOrNull((e) => e.name == menuItem.key);
     switch (entry) {
-      case TrayEntry.open:
-        await showFromTray();
-        break;
       case TrayEntry.close:
         exit(0);
       default:

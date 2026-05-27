@@ -33,13 +33,10 @@ void main() {
         fileName: entry.fileName,
         fileType: entry.fileType,
         path: entry.path,
-        directoryPath: entry.directoryPath,
         savedToGallery: entry.savedToGallery,
         isMessage: entry.isMessage,
         fileSize: entry.fileSize,
         senderAlias: entry.senderAlias,
-        senderFingerprint: entry.senderFingerprint,
-        senderIp: entry.senderIp,
         timestamp: entry.timestamp,
       ),
     );
@@ -63,13 +60,10 @@ void main() {
         fileName: entry.fileName,
         fileType: entry.fileType,
         path: entry.path,
-        directoryPath: entry.directoryPath,
         savedToGallery: entry.savedToGallery,
         isMessage: entry.isMessage,
         fileSize: entry.fileSize,
         senderAlias: entry.senderAlias,
-        senderFingerprint: entry.senderFingerprint,
-        senderIp: entry.senderIp,
         timestamp: entry.timestamp,
       ),
     );
@@ -96,13 +90,10 @@ void main() {
         fileName: entry.fileName,
         fileType: entry.fileType,
         path: entry.path,
-        directoryPath: entry.directoryPath,
         savedToGallery: entry.savedToGallery,
         isMessage: entry.isMessage,
         fileSize: entry.fileSize,
         senderAlias: entry.senderAlias,
-        senderFingerprint: entry.senderFingerprint,
-        senderIp: entry.senderIp,
         timestamp: entry.timestamp,
       ),
     );
@@ -181,93 +172,6 @@ void main() {
     expect(service.state.length, 0);
     verify(persistenceService.setReceiveHistory([]));
   });
-
-  test('Should remove multiple entries', () async {
-    final service = ReduxNotifier.test(
-      redux: ReceiveHistoryService(persistenceService),
-      initialState: [
-        _createEntry('1'),
-        _createEntry('2'),
-        _createEntry('3'),
-        _createEntry('4'),
-      ],
-    );
-
-    expect(service.state.length, 4);
-
-    await service.dispatchAsync(RemoveMultipleHistoryEntriesAction(['1', '3']));
-
-    expect(service.state.length, 2);
-    expect(service.state.map((e) => e.id), ['2', '4']);
-    verify(
-      persistenceService.setReceiveHistory([
-        _createEntry('2'),
-        _createEntry('4'),
-      ]),
-    );
-  });
-
-  test('Should remove multiple entries with non-existing ids', () async {
-    final service = ReduxNotifier.test(
-      redux: ReceiveHistoryService(persistenceService),
-      initialState: [
-        _createEntry('1'),
-        _createEntry('2'),
-      ],
-    );
-
-    expect(service.state.length, 2);
-
-    await service.dispatchAsync(RemoveMultipleHistoryEntriesAction(['1', '999']));
-
-    expect(service.state.length, 1);
-    expect(service.state.map((e) => e.id), ['2']);
-    verify(
-      persistenceService.setReceiveHistory([
-        _createEntry('2'),
-      ]),
-    );
-  });
-
-  test('Should cleanup invalid entries where file does not exist', () async {
-    final service = ReduxNotifier.test(
-      redux: ReceiveHistoryService(persistenceService),
-      initialState: [
-        _createEntry('1'),
-        _createMessageEntry('2'),
-        _createEntry('3'),
-      ],
-    );
-
-    expect(service.state.length, 3);
-
-    await service.dispatchAsync(CleanupInvalidEntriesAction());
-
-    expect(service.state.length, 1);
-    expect(service.state.map((e) => e.id), ['2']);
-    verify(
-      persistenceService.setReceiveHistory([
-        _createMessageEntry('2'),
-      ]),
-    );
-  });
-
-  test('Should not modify state when all entries are valid messages', () async {
-    final service = ReduxNotifier.test(
-      redux: ReceiveHistoryService(persistenceService),
-      initialState: [
-        _createMessageEntry('1'),
-        _createMessageEntry('2'),
-      ],
-    );
-
-    expect(service.state.length, 2);
-
-    await service.dispatchAsync(CleanupInvalidEntriesAction());
-
-    expect(service.state.length, 2);
-    verifyNever(persistenceService.setReceiveHistory(any));
-  });
 }
 
 ReceiveHistoryEntry _createEntry(String id) {
@@ -275,31 +179,11 @@ ReceiveHistoryEntry _createEntry(String id) {
     id: id,
     fileName: 'fileName',
     fileType: FileType.image,
-    path: '/test/path/file.jpg',
-    directoryPath: '/test/path',
+    path: 'path',
     savedToGallery: true,
     isMessage: false,
     fileSize: 123,
     senderAlias: 'senderAlias',
-    senderFingerprint: 'fingerprint_$id',
-    senderIp: '192.168.1.$id',
-    timestamp: DateTime(2021, 1, 1),
-  );
-}
-
-ReceiveHistoryEntry _createMessageEntry(String id) {
-  return ReceiveHistoryEntry(
-    id: id,
-    fileName: 'message content',
-    fileType: FileType.text,
-    path: null,
-    directoryPath: null,
-    savedToGallery: false,
-    isMessage: true,
-    fileSize: 0,
-    senderAlias: 'senderAlias',
-    senderFingerprint: 'fingerprint_msg_$id',
-    senderIp: '192.168.1.100',
     timestamp: DateTime(2021, 1, 1),
   );
 }

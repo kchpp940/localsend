@@ -3,9 +3,6 @@ import 'dart:convert';
 import 'package:common/model/file_type.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/pages/receive_history_page.dart';
-import 'package:localsend_app/provider/history/history_sending_mapping_provider.dart';
-import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
 import 'package:localsend_app/util/native/open_file.dart';
@@ -93,21 +90,11 @@ class SelectedFilesPage extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            message != null ? '"${message.replaceAll('\n', ' ')}"' : file.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.fade,
-                                            softWrap: false,
-                                          ),
-                                        ),
-                                        if (file.fromHistory)
-                                          _HistorySourceChip(
-                                            historyEntryId: file.historyEntryId,
-                                          ),
-                                      ],
+                                    Text(
+                                      message != null ? '"${message.replaceAll('\n', ' ')}"' : file.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.fade,
+                                      softWrap: false,
                                     ),
                                     Text(file.size.asReadableFileSize, style: Theme.of(context).textTheme.bodySmall),
                                   ],
@@ -153,47 +140,6 @@ class SelectedFilesPage extends StatelessWidget {
             ),
             SliverToBoxAdapter(
               child: SizedBox(height: 15 + getNavBarPadding(context)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HistorySourceChip extends StatelessWidget {
-  final String? historyEntryId;
-
-  const _HistorySourceChip({required this.historyEntryId});
-
-  @override
-  Widget build(BuildContext context) {
-    if (historyEntryId == null) {
-      return const SizedBox.shrink();
-    }
-
-    final historyEntries = context.ref.watch(receiveHistoryProvider);
-    final historyEntry = historyEntries.where((e) => e.id == historyEntryId).firstOrNull;
-
-    return InkWell(
-      onTap: () {
-        context.push(() => const ReceiveHistoryPage(highlightEntryId: historyEntryId));
-      },
-      child: Container(
-        margin: const EdgeInsets.only(left: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.orange.withOpacity(0.2),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.history, size: 12, color: Colors.orange),
-            const SizedBox(width: 2),
-            Text(
-              historyEntry != null ? '${t.sendTab.selection.fromHistory}: ${historyEntry.senderAlias}' : t.sendTab.selection.fromHistory,
-              style: const TextStyle(fontSize: 10, color: Colors.orange),
             ),
           ],
         ),

@@ -39,11 +39,6 @@ class ReceiveHistoryEntryMapper extends ClassMapperBase<ReceiveHistoryEntry> {
     'path',
     _$path,
   );
-  static String? _$directoryPath(ReceiveHistoryEntry v) => v.directoryPath;
-  static const Field<ReceiveHistoryEntry, String> _f$directoryPath = Field(
-    'directoryPath',
-    _$directoryPath,
-  );
   static bool _$savedToGallery(ReceiveHistoryEntry v) => v.savedToGallery;
   static const Field<ReceiveHistoryEntry, bool> _f$savedToGallery = Field(
     'savedToGallery',
@@ -63,33 +58,17 @@ class ReceiveHistoryEntryMapper extends ClassMapperBase<ReceiveHistoryEntry> {
   static String _$senderAlias(ReceiveHistoryEntry v) => v.senderAlias;
   static const Field<ReceiveHistoryEntry, String> _f$senderAlias = Field(
     'senderAlias',
-    _f$senderAlias,
-  );
-  static String? _$senderFingerprint(ReceiveHistoryEntry v) => v.senderFingerprint;
-  static const Field<ReceiveHistoryEntry, String> _f$senderFingerprint = Field(
-    'senderFingerprint',
-    _$senderFingerprint,
-  );
-  static String? _$senderIp(ReceiveHistoryEntry v) => v.senderIp;
-  static const Field<ReceiveHistoryEntry, String> _f$senderIp = Field(
-    'senderIp',
-    _$senderIp,
+    _$senderAlias,
   );
   static DateTime _$timestamp(ReceiveHistoryEntry v) => v.timestamp;
   static const Field<ReceiveHistoryEntry, DateTime> _f$timestamp = Field(
     'timestamp',
-    _f$timestamp,
+    _$timestamp,
   );
   static String _$timestampString(ReceiveHistoryEntry v) => v.timestampString;
   static const Field<ReceiveHistoryEntry, String> _f$timestampString = Field(
     'timestampString',
     _$timestampString,
-    mode: FieldMode.member,
-  );
-  static String _$canonicalDeviceId(ReceiveHistoryEntry v) => v.canonicalDeviceId;
-  static const Field<ReceiveHistoryEntry, String> _f$canonicalDeviceId = Field(
-    'canonicalDeviceId',
-    _$canonicalDeviceId,
     mode: FieldMode.member,
   );
 
@@ -99,16 +78,12 @@ class ReceiveHistoryEntryMapper extends ClassMapperBase<ReceiveHistoryEntry> {
     #fileName: _f$fileName,
     #fileType: _f$fileType,
     #path: _f$path,
-    #directoryPath: _f$directoryPath,
     #savedToGallery: _f$savedToGallery,
     #isMessage: _f$isMessage,
     #fileSize: _f$fileSize,
     #senderAlias: _f$senderAlias,
-    #senderFingerprint: _f$senderFingerprint,
-    #senderIp: _f$senderIp,
     #timestamp: _f$timestamp,
     #timestampString: _f$timestampString,
-    #canonicalDeviceId: _f$canonicalDeviceId,
   };
 
   static ReceiveHistoryEntry _instantiate(DecodingData data) {
@@ -117,13 +92,10 @@ class ReceiveHistoryEntryMapper extends ClassMapperBase<ReceiveHistoryEntry> {
       fileName: data.dec(_f$fileName),
       fileType: data.dec(_f$fileType),
       path: data.dec(_f$path),
-      directoryPath: data.dec(_f$directoryPath),
       savedToGallery: data.dec(_f$savedToGallery),
       isMessage: data.dec(_f$isMessage),
       fileSize: data.dec(_f$fileSize),
       senderAlias: data.dec(_f$senderAlias),
-      senderFingerprint: data.dec(_f$senderFingerprint),
-      senderIp: data.dec(_f$senderIp),
       timestamp: data.dec(_f$timestamp),
     );
   }
@@ -203,13 +175,10 @@ abstract class ReceiveHistoryEntryCopyWith<
     String? fileName,
     FileType? fileType,
     String? path,
-    String? directoryPath,
     bool? savedToGallery,
     bool? isMessage,
     int? fileSize,
     String? senderAlias,
-    String? senderFingerprint,
-    String? senderIp,
     DateTime? timestamp,
   });
   ReceiveHistoryEntryCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -231,13 +200,10 @@ class _ReceiveHistoryEntryCopyWithImpl<$R, $Out>
     String? fileName,
     FileType? fileType,
     Object? path = $none,
-    Object? directoryPath = $none,
     bool? savedToGallery,
     bool? isMessage,
     int? fileSize,
     String? senderAlias,
-    Object? senderFingerprint = $none,
-    Object? senderIp = $none,
     DateTime? timestamp,
   }) => $apply(
     FieldCopyWithData({
@@ -245,13 +211,10 @@ class _ReceiveHistoryEntryCopyWithImpl<$R, $Out>
       if (fileName != null) #fileName: fileName,
       if (fileType != null) #fileType: fileType,
       if (path != $none) #path: path,
-      if (directoryPath != $none) #directoryPath: directoryPath,
       if (savedToGallery != null) #savedToGallery: savedToGallery,
       if (isMessage != null) #isMessage: isMessage,
       if (fileSize != null) #fileSize: fileSize,
       if (senderAlias != null) #senderAlias: senderAlias,
-      if (senderFingerprint != $none) #senderFingerprint: senderFingerprint,
-      if (senderIp != $none) #senderIp: senderIp,
       if (timestamp != null) #timestamp: timestamp,
     }),
   );
@@ -261,13 +224,10 @@ class _ReceiveHistoryEntryCopyWithImpl<$R, $Out>
     fileName: data.get(#fileName, or: $value.fileName),
     fileType: data.get(#fileType, or: $value.fileType),
     path: data.get(#path, or: $value.path),
-    directoryPath: data.get(#directoryPath, or: $value.directoryPath),
     savedToGallery: data.get(#savedToGallery, or: $value.savedToGallery),
     isMessage: data.get(#isMessage, or: $value.isMessage),
     fileSize: data.get(#fileSize, or: $value.fileSize),
     senderAlias: data.get(#senderAlias, or: $value.senderAlias),
-    senderFingerprint: data.get(#senderFingerprint, or: $value.senderFingerprint),
-    senderIp: data.get(#senderIp, or: $value.senderIp),
     timestamp: data.get(#timestamp, or: $value.timestamp),
   );
 
@@ -276,3 +236,4 @@ class _ReceiveHistoryEntryCopyWithImpl<$R, $Out>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _ReceiveHistoryEntryCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
+

@@ -59,8 +59,7 @@
     "selection": {
       "title": "Selection",
       "files": "Files: {files}",
-      "size": "Size: {size}",
-      "fromHistory": "From History"
+      "size": "Size: {size}"
     },
     "picker": {
       "file": "File",
@@ -188,49 +187,11 @@
     "openFolder": "Open folder",
     "deleteHistory": "Delete history",
     "empty": "The history is empty.",
-    "noResults": "No matching records found.",
-    "searchHint": "Search by file name or device...",
-    "selectAll": "Select All",
-    "batchSelect": "Batch Select",
-    "cleanupInvalid": "Cleanup Invalid",
-    "fileMissing": "File missing",
     "entryActions": {
       "open": "Open file",
       "showInFolder": "Show in folder",
-      "resend": "Resend",
       "info": "Information",
       "deleteFromHistory": "Delete from history"
-    },
-    "batchActions": {
-      "openFolders": "Open folders",
-      "resend": "Resend selected",
-      "delete": "Delete selected"
-    },
-    "resendResult": {
-      "title": "Resend Result",
-      "added": "Added",
-      "duplicates": "Duplicates",
-      "invalid": "Invalid",
-      "goToSend": "Go to Send",
-      "successTitle": "Successfully added",
-      "messageTitle": "Text messages",
-      "duplicateTitle": "Duplicate files",
-      "invalidTitle": "Invalid files",
-      "success": "Successfully added {count, plural, one{# item} other{# items}} to send queue",
-      "partial": "Added {success} of {total} items. {invalid, plural, =0{} one{# item} other{# items}} invalid.",
-      "loading": "Preparing files for resend..."
-    },
-    "filters": {
-      "title": "Filters",
-      "reset": "Reset",
-      "device": "Device",
-      "fileType": "File Type",
-      "timeRange": "Time Range",
-      "startDate": "Start Date",
-      "endDate": "End Date",
-      "saveLocation": "Save Location",
-      "showInvalidOnly": "Show only invalid (missing files)",
-      "results": "Results: {count}"
     }
   },
   "apkPickerPage": {
@@ -529,6 +490,17 @@
     "open": "@:general.open",
     "close": "Quit LocalSend",
     "closeWindows": "Exit"
+  },
+  "notification": {
+    "@info": "System notifications shown on desktop (Windows / macOS / Linux) when a new file or message request arrives while the app is not focused.",
+    "incomingFilesTitle": "Incoming files",
+    "incomingFilesBody": {
+      "one": "{sender} wants to send you a file",
+      "other": "{sender} wants to send you {n} files"
+    },
+    "incomingMessageTitle": "{sender} sent a message",
+    "later": "Later",
+    "open": "Open LocalSend"
   },
   "web": {
     "waiting": "@:sendPage.waiting",

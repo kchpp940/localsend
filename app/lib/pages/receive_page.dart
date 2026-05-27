@@ -8,8 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
+import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_options_page.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
@@ -69,6 +71,26 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
         if (prev.status != next.status) {
           // ignore: discarded_futures
           TaskbarHelper.visualizeStatus(next.status);
+
+          // If the session was accepted from a system notification (or any
+          // other non-UI surface), the status transitions from `waiting` to
+          // `sending`. Mirror the same page transition the in-page Accept
+          // button would have performed so the user is not left staring at a
+          // stale confirmation page.
+          if (prev.status == SessionStatus.waiting && next.status == SessionStatus.sending) {
+            final sessionId = ref.read(serverProvider)?.session?.sessionId;
+            if (sessionId != null && mounted) {
+              // ignore: discarded_futures
+              Routerino.context.pushAndRemoveUntilImmediately(
+                removeUntil: ReceivePage,
+                builder: () => ProgressPage(
+                  showAppBar: false,
+                  closeSessionOnClose: true,
+                  sessionId: sessionId,
+                ),
+              );
+            }
+          }
         }
       },
     );
