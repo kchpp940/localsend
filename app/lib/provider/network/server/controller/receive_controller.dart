@@ -285,16 +285,19 @@ class ReceiveController {
             .redux(receiveHistoryProvider)
             .dispatchAsync(
               AddHistoryEntryAction(
-                entryId: const Uuid().v4(),
-                fileName: message,
-                fileType: FileType.text,
-                path: null,
-                savedToGallery: false,
-                isMessage: true,
-                fileSize: utf8.encode(message).length,
-                senderAlias: server.getState().session!.senderAlias,
-                timestamp: DateTime.now().toUtc(),
-              ),
+              entryId: const Uuid().v4(),
+              fileName: message,
+              fileType: FileType.text,
+              path: null,
+              directoryPath: null,
+              savedToGallery: false,
+              isMessage: true,
+              fileSize: utf8.encode(message).length,
+              senderAlias: server.getState().session!.senderAlias,
+              senderFingerprint: server.getState().session!.sender.fingerprint,
+              senderIp: server.getState().session!.sender.ip,
+              timestamp: DateTime.now().toUtc(),
+            ),
             );
       }
 
@@ -549,10 +552,13 @@ class ReceiveController {
               fileName: receivingFile.desiredName!,
               fileType: receivingFile.file.fileType,
               path: filePath,
+              directoryPath: savedToGallery ? null : receiveState.destinationDirectory,
               savedToGallery: savedToGallery,
               isMessage: false,
               fileSize: receivingFile.file.size,
               senderAlias: receiveState.senderAlias,
+              senderFingerprint: receiveState.sender.fingerprint,
+              senderIp: receiveState.sender.ip,
               timestamp: DateTime.now().toUtc(),
             ),
           );

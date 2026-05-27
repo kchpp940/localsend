@@ -26,10 +26,13 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
   final String fileName;
   final FileType fileType;
   final String? path;
+  final String? directoryPath;
   final bool savedToGallery;
   final bool isMessage;
   final int fileSize;
   final String senderAlias;
+  final String? senderFingerprint;
+  final String? senderIp;
   final DateTime timestamp;
 
   AddHistoryEntryAction({
@@ -37,10 +40,13 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
     required this.fileName,
     required this.fileType,
     required this.path,
+    this.directoryPath,
     required this.savedToGallery,
     required this.isMessage,
     required this.fileSize,
     required this.senderAlias,
+    this.senderFingerprint,
+    this.senderIp,
     required this.timestamp,
   });
 
@@ -56,10 +62,13 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
         fileName: fileName,
         fileType: fileType,
         path: path,
+        directoryPath: directoryPath,
         savedToGallery: savedToGallery,
         isMessage: isMessage,
         fileSize: fileSize,
         senderAlias: senderAlias,
+        senderFingerprint: senderFingerprint,
+        senderIp: senderIp,
         timestamp: timestamp,
       ),
       ...state,
@@ -82,6 +91,30 @@ class RemoveHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, L
       return state;
     }
     final updated = [...state]..removeAt(index);
+    await notifier._persistence.setReceiveHistory(updated);
+    return updated;
+  }
+}
+
+/// Removes multiple history entries by their ids.
+class RemoveMultipleHistoryEntriesAction extends AsyncReduxAction<ReceiveHistoryService, List<ReceiveHistoryEntry>> {
+  final List<String> entryIds;
+
+  RemoveMultipleHistoryEntriesAction(this.entryIds);
+
+  @override
+  Future<List<ReceiveHistoryEntry>> reduce() async {
+    final updated = state.where((e) => !entryIds.contains(e.id)).toList();
+    await notifier._persistence.setReceiveHistory(updated);
+    return updated;
+  }
+}
+
+/// Removes all history entries where the file no longer exists.
+class CleanupInvalidEntriesAction extends AsyncReduxAction<ReceiveHistoryService, List<ReceiveHistoryEntry>> {
+  @override
+  Future<List<ReceiveHistoryEntry>> reduce() async {
+    final updated = state.where((e) => e.isMessage || e.fileExists).toList();
     await notifier._persistence.setReceiveHistory(updated);
     return updated;
   }

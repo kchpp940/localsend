@@ -12,14 +12,12 @@ import 'package:common/util/sleep.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
-import 'package:localsend_app/model/send/send_policy_snapshot.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
-import 'package:localsend_app/provider/device_policy_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -55,39 +53,22 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   }
 
   /// Starts a session.
-  /// Policy snapshot is captured at the moment this method is called.
-  /// The snapshot is immutable and used for the entire session lifecycle.
+  /// If [background] is true, then the session closes itself on success and no pages will be open
+  /// If [background] is false, then this method will open pages by itself and waits for user input to close the session.
   Future<void> startSession({
     required Device target,
     required List<CrossFile> files,
-    bool? background,
+    required bool background,
   }) async {
     final client = ref.read(httpProvider).v2;
     final sessionId = _uuid.v4();
 
-    // Capture policy snapshot at session creation time
-    // This is the ONLY place where policy is resolved
-    // The snapshot is immutable and will not change during transmission
-    final policy = ref.read(devicePolicyProvider(target));
-    final policySnapshot = SendPolicySnapshot(
-      sendMode: policy.sendMode,
-      skipConfirmation: policy.skipConfirmation,
-      preferHttps: policy.preferHttps,
-      fallbackToHttp: policy.fallbackToHttp,
-    );
-
-    // Determine background mode:
-    // 1. Use explicit parameter if provided
-    // 2. Otherwise use policy's background mode (from sendMode)
-    final effectiveBackground = background ?? policySnapshot.useBackgroundMode;
-
     final requestState = SendSessionState(
       sessionId: sessionId,
       remoteSessionId: null,
-      background: effectiveBackground,
+      background: background,
       status: SessionStatus.waiting,
       target: target,
-      policySnapshot: policySnapshot,
       files: Map.fromEntries(
         await Future.wait(
           files.map((file) async {
@@ -151,7 +132,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       state: (_) => requestState,
     );
 
-    if (!effectiveBackground) {
+    if (!background) {
       // ignore: use_build_context_synchronously, unawaited_futures
       Routerino.context.push(
         () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
@@ -163,53 +144,18 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     bool invalidPin;
     bool pinFirstAttempt = true;
     String? pin;
-
-    // Use the policy snapshot captured at session creation time
-    // This ensures the policy doesn't change mid-transmission
-    final sessionPolicy = requestState.policySnapshot;
-
     do {
       invalidPin = false;
       try {
-        final protocolsToTry = <rust_model.ProtocolType>[];
-        if (sessionPolicy.preferHttps) {
-          protocolsToTry.add(rust_model.ProtocolType.https);
-          if (sessionPolicy.fallbackToHttp) {
-            protocolsToTry.add(rust_model.ProtocolType.http);
-          }
-        } else {
-          protocolsToTry.add(rust_model.ProtocolType.http);
-        }
-
-        dynamic lastError;
-        for (final protocol in protocolsToTry) {
-          try {
-            response = await client.prepareUpload(
-              protocol: protocol,
-              ip: target.ip!,
-              port: target.port,
-              payload: requestDto,
-              // TODO
-              publicKey: null,
-              pin: pin,
-            );
-            lastError = null;
-            break;
-          } on rust_http.RsHttpClientError_StatusCode catch (e) {
-            lastError = e;
-            if (protocol == protocolsToTry.last) {
-              rethrow;
-            }
-          } catch (e) {
-            lastError = e;
-            if (protocol == protocolsToTry.last) {
-              rethrow;
-            }
-          }
-        }
-        if (lastError != null) {
-          throw lastError;
-        }
+        response = await client.prepareUpload(
+          protocol: target.getProtocolType(),
+          ip: target.ip!,
+          port: target.port,
+          payload: requestDto,
+          // TODO
+          publicKey: null,
+          pin: pin,
+        );
       } on rust_http.RsHttpClientError_StatusCode catch (e) {
         switch (e.status) {
           case 401:

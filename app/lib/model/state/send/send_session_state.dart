@@ -1,7 +1,6 @@
 import 'package:common/model/device.dart';
 import 'package:common/model/session_status.dart';
 import 'package:dart_mappable/dart_mappable.dart';
-import 'package:localsend_app/model/send/send_policy_snapshot.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 
@@ -28,10 +27,6 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   final List<SendingTask>? sendingTasks; // used to cancel tasks
   final String? errorMessage;
 
-  /// Immutable snapshot of the device policy at session creation time.
-  /// This ensures consistent behavior throughout the session's lifetime.
-  final SendPolicySnapshot policySnapshot;
-
   const SendSessionState({
     required this.sessionId,
     required this.remoteSessionId,
@@ -43,7 +38,6 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
     required this.endTime,
     required this.sendingTasks,
     required this.errorMessage,
-    required this.policySnapshot,
   });
 
   /// Custom toString() to avoid printing the bytes.
@@ -51,7 +45,7 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   /// SendingFile.
   @override
   String toString() {
-    return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, background: $background, status: $status, target: $target, files: $files, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, errorMessage: $errorMessage, policySnapshot: $policySnapshot)';
+    return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, background: $background, status: $status, target: $target, files: $files, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, errorMessage: $errorMessage)';
   }
 }
 

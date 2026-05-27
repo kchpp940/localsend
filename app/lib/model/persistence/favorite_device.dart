@@ -1,5 +1,4 @@
 import 'package:dart_mappable/dart_mappable.dart';
-import 'package:localsend_app/model/persistence/device_trust_config.dart';
 import 'package:uuid/uuid.dart';
 
 part 'favorite_device.mapper.dart';
@@ -19,8 +18,6 @@ class FavoriteDevice with FavoriteDeviceMappable {
   /// should be updated when the original device alias changes.
   final bool customAlias;
 
-  final DeviceTrustConfig? trustConfig;
-
   const FavoriteDevice({
     required this.id,
     required this.fingerprint,
@@ -28,7 +25,6 @@ class FavoriteDevice with FavoriteDeviceMappable {
     required this.port,
     required this.alias,
     this.customAlias = false,
-    this.trustConfig,
   });
 
   factory FavoriteDevice.fromValues({
@@ -36,7 +32,6 @@ class FavoriteDevice with FavoriteDeviceMappable {
     required String ip,
     required int port,
     required String alias,
-    DeviceTrustConfig? trustConfig,
   }) {
     return FavoriteDevice(
       id: _uuid.v1(),
@@ -45,7 +40,6 @@ class FavoriteDevice with FavoriteDeviceMappable {
       port: port,
       alias: alias,
       customAlias: false,
-      trustConfig: trustConfig,
     );
   }
 

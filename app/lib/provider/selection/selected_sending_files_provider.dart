@@ -34,10 +34,12 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
 class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String message;
   final int? index;
+  final String? historyEntryId;
 
   AddMessageAction({
     required this.message,
     this.index,
+    this.historyEntryId,
   });
 
   @override
@@ -53,6 +55,8 @@ class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cr
       bytes: bytes,
       lastModified: null,
       lastAccessed: null,
+      fromHistory: historyEntryId != null,
+      historyEntryId: historyEntryId,
     );
 
     return List.unmodifiable(

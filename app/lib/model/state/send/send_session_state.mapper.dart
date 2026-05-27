@@ -16,7 +16,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
       MapperContainer.globals.use(_instance = SendSessionStateMapper._());
       DeviceMapper.ensureInitialized();
       SendingFileMapper.ensureInitialized();
-      SendPolicySnapshotMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -71,9 +70,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
     'errorMessage',
     _$errorMessage,
   );
-  static SendPolicySnapshot _$policySnapshot(SendSessionState v) => v.policySnapshot;
-  static const Field<SendSessionState, SendPolicySnapshot> _f$policySnapshot =
-      Field('policySnapshot', _$policySnapshot);
 
   @override
   final MappableFields<SendSessionState> fields = const {
@@ -87,7 +83,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
     #endTime: _f$endTime,
     #sendingTasks: _f$sendingTasks,
     #errorMessage: _f$errorMessage,
-    #policySnapshot: _f$policySnapshot,
   };
 
   static SendSessionState _instantiate(DecodingData data) {
@@ -102,7 +97,6 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
       endTime: data.dec(_f$endTime),
       sendingTasks: data.dec(_f$sendingTasks),
       errorMessage: data.dec(_f$errorMessage),
-      policySnapshot: data.dec(_f$policySnapshot),
     );
   }
 
@@ -178,8 +172,6 @@ abstract class SendSessionStateCopyWith<$R, $In extends SendSessionState, $Out>
   get files;
   ListCopyWith<$R, SendingTask, ObjectCopyWith<$R, SendingTask, SendingTask>>?
   get sendingTasks;
-  SendPolicySnapshotCopyWith<$R, SendPolicySnapshot, SendPolicySnapshot>
-  get policySnapshot;
   $R call({
     String? sessionId,
     String? remoteSessionId,
@@ -191,7 +183,6 @@ abstract class SendSessionStateCopyWith<$R, $In extends SendSessionState, $Out>
     int? endTime,
     List<SendingTask>? sendingTasks,
     String? errorMessage,
-    SendPolicySnapshot? policySnapshot,
   });
   SendSessionStateCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -231,10 +222,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
         )
       : null;
   @override
-  SendPolicySnapshotCopyWith<$R, SendPolicySnapshot, SendPolicySnapshot>
-  get policySnapshot =>
-      $value.policySnapshot.copyWith.$chain((v) => call(policySnapshot: v));
-  @override
   $R call({
     String? sessionId,
     Object? remoteSessionId = $none,
@@ -246,7 +233,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
     Object? endTime = $none,
     Object? sendingTasks = $none,
     Object? errorMessage = $none,
-    SendPolicySnapshot? policySnapshot,
   }) => $apply(
     FieldCopyWithData({
       if (sessionId != null) #sessionId: sessionId,
@@ -259,7 +245,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
       if (endTime != $none) #endTime: endTime,
       if (sendingTasks != $none) #sendingTasks: sendingTasks,
       if (errorMessage != $none) #errorMessage: errorMessage,
-      if (policySnapshot != null) #policySnapshot: policySnapshot,
     }),
   );
   @override
@@ -274,7 +259,6 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
     endTime: data.get(#endTime, or: $value.endTime),
     sendingTasks: data.get(#sendingTasks, or: $value.sendingTasks),
     errorMessage: data.get(#errorMessage, or: $value.errorMessage),
-    policySnapshot: data.get(#policySnapshot, or: $value.policySnapshot),
   );
 
   @override

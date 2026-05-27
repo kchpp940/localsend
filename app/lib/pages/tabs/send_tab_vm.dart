@@ -76,11 +76,13 @@ final sendTabVmProvider = ViewProvider((ref) {
         builder: (_) => const AddressInputDialog(),
       );
       if (device != null && context.mounted) {
-        // Policy snapshot is captured inside startSession()
-        await ref.notifier(sendProvider).startSession(
-          target: device,
-          files: files,
-        );
+        await ref
+            .notifier(sendProvider)
+            .startSession(
+              target: device,
+              files: files,
+              background: false,
+            );
       }
     },
     onTapFavorite: (context) async {
@@ -95,11 +97,13 @@ final sendTabVmProvider = ViewProvider((ref) {
           return;
         }
 
-        // Policy snapshot is captured inside startSession()
-        await ref.notifier(sendProvider).startSession(
-          target: device,
-          files: files,
-        );
+        await ref
+            .notifier(sendProvider)
+            .startSession(
+              target: device,
+              files: files,
+              background: false,
+            );
       }
     },
     onTapSendMode: (context, mode) async {
@@ -141,12 +145,13 @@ final sendTabVmProvider = ViewProvider((ref) {
         return;
       }
 
-      // Policy snapshot is captured inside startSession()
-      // skipConfirmation is handled by the policy in startSession
-      await ref.notifier(sendProvider).startSession(
-        target: device,
-        files: selectedFiles,
-      );
+      await ref
+          .notifier(sendProvider)
+          .startSession(
+            target: device,
+            files: selectedFiles,
+            background: false,
+          );
     },
     onTapDeviceMultiSend: (context, device) async {
       final session = ref.read(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
@@ -178,12 +183,13 @@ final sendTabVmProvider = ViewProvider((ref) {
         ref.notifier(sendProvider).closeSession(session.sessionId);
       }
 
-      // Policy snapshot is captured inside startSession()
-      await ref.notifier(sendProvider).startSession(
-        target: device,
-        files: files,
-        background: true,
-      );
+      await ref
+          .notifier(sendProvider)
+          .startSession(
+            target: device,
+            files: files,
+            background: true,
+          );
     },
   );
 });

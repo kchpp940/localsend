@@ -41,12 +41,6 @@ class FavoriteDeviceMapper extends ClassMapperBase<FavoriteDevice> {
     opt: true,
     def: false,
   );
-  static DeviceTrustConfig? _$trustConfig(FavoriteDevice v) => v.trustConfig;
-  static const Field<FavoriteDevice, DeviceTrustConfig> _f$trustConfig = Field(
-    'trustConfig',
-    _$trustConfig,
-    opt: true,
-  );
 
   @override
   final MappableFields<FavoriteDevice> fields = const {
@@ -56,7 +50,6 @@ class FavoriteDeviceMapper extends ClassMapperBase<FavoriteDevice> {
     #port: _f$port,
     #alias: _f$alias,
     #customAlias: _f$customAlias,
-    #trustConfig: _f$trustConfig,
   };
 
   static FavoriteDevice _instantiate(DecodingData data) {
@@ -67,7 +60,6 @@ class FavoriteDeviceMapper extends ClassMapperBase<FavoriteDevice> {
       port: data.dec(_f$port),
       alias: data.dec(_f$alias),
       customAlias: data.dec(_f$customAlias),
-      trustConfig: data.dec(_f$trustConfig),
     );
   }
 
@@ -140,7 +132,6 @@ abstract class FavoriteDeviceCopyWith<$R, $In extends FavoriteDevice, $Out>
     int? port,
     String? alias,
     bool? customAlias,
-    DeviceTrustConfig? trustConfig,
   });
   FavoriteDeviceCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -163,7 +154,6 @@ class _FavoriteDeviceCopyWithImpl<$R, $Out>
     int? port,
     String? alias,
     bool? customAlias,
-    DeviceTrustConfig? trustConfig,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
@@ -172,7 +162,6 @@ class _FavoriteDeviceCopyWithImpl<$R, $Out>
       if (port != null) #port: port,
       if (alias != null) #alias: alias,
       if (customAlias != null) #customAlias: customAlias,
-      if (trustConfig != null) #trustConfig: trustConfig,
     }),
   );
   @override
@@ -183,7 +172,6 @@ class _FavoriteDeviceCopyWithImpl<$R, $Out>
     port: data.get(#port, or: $value.port),
     alias: data.get(#alias, or: $value.alias),
     customAlias: data.get(#customAlias, or: $value.customAlias),
-    trustConfig: data.get(#trustConfig, or: $value.trustConfig),
   );
 
   @override

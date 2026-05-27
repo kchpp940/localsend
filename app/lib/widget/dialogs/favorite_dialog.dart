@@ -4,9 +4,9 @@ import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
-import 'package:localsend_app/provider/device_policy_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/rust/api/model.dart';
 import 'package:localsend_app/util/rust.dart';
 import 'package:localsend_app/widget/dialogs/error_dialog.dart';
@@ -32,41 +32,21 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
       _fetching = true;
     });
 
-    final policy = ref.read(favoriteDevicePolicyProvider(favorite));
+    final https = ref.read(settingsProvider).https;
 
     try {
       final payload = ref.read(deviceFullInfoProvider).toRegisterDto();
-      dynamic response;
-      bool usedHttps = policy.preferHttps;
+      final response = await ref
+          .read(httpProvider)
+          .v2
+          .register(
+        protocol: https ? ProtocolType.https : ProtocolType.http,
+        ip: favorite.ip,
+        port: favorite.port,
+        payload: payload,
+      );
 
-      try {
-        response = await ref
-            .read(httpProvider)
-            .v2
-            .register(
-          protocol: policy.preferHttps ? ProtocolType.https : ProtocolType.http,
-          ip: favorite.ip,
-          port: favorite.port,
-          payload: payload,
-        );
-      } catch (e) {
-        if (policy.preferHttps && policy.fallbackToHttp) {
-          usedHttps = false;
-          response = await ref
-              .read(httpProvider)
-              .v2
-              .register(
-            protocol: ProtocolType.http,
-            ip: favorite.ip,
-            port: favorite.port,
-            payload: payload,
-          );
-        } else {
-          rethrow;
-        }
-      }
-
-      final device = response.body.toDevice(favorite.ip, favorite.port, usedHttps, HttpDiscovery(ip: favorite.ip));
+      final device = response.body.toDevice(favorite.ip, favorite.port, https, HttpDiscovery(ip: favorite.ip));
 
       if (mounted) {
         context.pop(device);
@@ -102,11 +82,24 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
               style: const TextStyle(color: Colors.grey),
             ),
           for (final favorite in favorites)
-            _FavoriteDeviceTile(
-              favorite: favorite,
-              fetching: _fetching,
-              onTap: () async => await _checkConnectionToDevice(favorite),
-              onEdit: () async => await _showDeviceDialog(favorite),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
+                    onPressed: _fetching ? null : () async => await _checkConnectionToDevice(favorite),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('${favorite.alias}\n(${favorite.ip})'),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
+                  onPressed: _fetching ? null : () async => await _showDeviceDialog(favorite),
+                  child: const Icon(Icons.edit),
+                ),
+              ],
             ),
           if (_error != null)
             Padding(
@@ -142,65 +135,6 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
         FilledButton(
           onPressed: _showDeviceDialog,
           child: Text(t.dialogs.favoriteDialog.addFavorite),
-        ),
-      ],
-    );
-  }
-}
-
-class _FavoriteDeviceTile extends StatelessWidget with Refena {
-  final FavoriteDevice favorite;
-  final bool fetching;
-  final VoidCallback onTap;
-  final VoidCallback onEdit;
-
-  const _FavoriteDeviceTile({
-    required this.favorite,
-    required this.fetching,
-    required this.onTap,
-    required this.onEdit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final policy = ref.watch(favoriteDevicePolicyProvider(favorite));
-    final summary = policy.rawTrustConfig != null && policy.summary.isNotEmpty ? policy.summary : null;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: TextButton(
-            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-            onPressed: fetching ? null : onTap,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(favorite.alias),
-                  Text(
-                    favorite.ip,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).textTheme.bodySmall?.color?.withOpacity(0.6),
-                    ),
-                  ),
-                  if (summary != null)
-                    Text(
-                      summary,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-          onPressed: fetching ? null : onEdit,
-          child: const Icon(Icons.edit),
         ),
       ],
     );

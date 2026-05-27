@@ -2,9 +2,7 @@ import 'package:common/model/device.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/persistence/device_trust_config.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
-import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
@@ -37,24 +35,12 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
   bool _fetching = false;
   String? _error;
 
-  // Trust config fields
-  SendMode? _sendMode;
-  bool _skipConfirmation = false;
-  bool _preferHttps = true;
-  bool _fallbackToHttp = true;
-
   @override
   void initState() {
     super.initState();
 
     _ipController.text = widget.prefilledDevice?.ip ?? widget.favorite?.ip ?? '';
     _aliasController.text = widget.prefilledDevice?.alias ?? widget.favorite?.alias ?? '';
-
-    final trustConfig = widget.favorite?.trustConfig;
-    _sendMode = trustConfig?.sendMode;
-    _skipConfirmation = trustConfig?.skipConfirmation ?? false;
-    _preferHttps = trustConfig?.preferHttps ?? true;
-    _fallbackToHttp = trustConfig?.fallbackToHttp ?? true;
 
     ensureRef((ref) {
       _portController.text =
@@ -68,26 +54,6 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
     _portController.dispose();
     _aliasController.dispose();
     super.dispose();
-  }
-
-  String _sendModeLabel(SendMode mode) {
-    switch (mode) {
-      case SendMode.single:
-        return '单设备发送';
-      case SendMode.multiple:
-        return '多设备发送';
-      case SendMode.link:
-        return '链接分享';
-    }
-  }
-
-  DeviceTrustConfig _buildTrustConfig() {
-    return DeviceTrustConfig(
-      sendMode: _sendMode,
-      skipConfirmation: _skipConfirmation,
-      preferHttps: _preferHttps,
-      fallbackToHttp: _fallbackToHttp,
-    );
   }
 
   @override
@@ -124,83 +90,6 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
               controller: _portController,
               enabled: !_fetching,
               keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              '信任配置',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text('默认发送方式'),
-            const SizedBox(height: 5),
-            DropdownButtonFormField<SendMode>(
-              value: _sendMode,
-              hint: const Text('跟随全局设置'),
-              items: [
-                const DropdownMenuItem(
-                  value: null,
-                  child: Text('跟随全局设置'),
-                ),
-                DropdownMenuItem(
-                  value: SendMode.single,
-                  child: Text(_sendModeLabel(SendMode.single)),
-                ),
-                DropdownMenuItem(
-                  value: SendMode.multiple,
-                  child: Text(_sendModeLabel(SendMode.multiple)),
-                ),
-                DropdownMenuItem(
-                  value: SendMode.link,
-                  child: Text(_sendModeLabel(SendMode.link)),
-                ),
-              ],
-              onChanged: _fetching
-                  ? null
-                  : (value) {
-                      setState(() {
-                        _sendMode = value;
-                      });
-                    },
-            ),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              title: const Text('跳过确认'),
-              subtitle: const Text('发送时无需确认，直接开始传输'),
-              value: _skipConfirmation,
-              onChanged: _fetching
-                  ? null
-                  : (value) {
-                      setState(() {
-                        _skipConfirmation = value;
-                      });
-                    },
-              contentPadding: EdgeInsets.zero,
-            ),
-            SwitchListTile(
-              title: const Text('优先使用 HTTPS'),
-              subtitle: const Text('优先尝试安全连接'),
-              value: _preferHttps,
-              onChanged: _fetching
-                  ? null
-                  : (value) {
-                      setState(() {
-                        _preferHttps = value;
-                      });
-                    },
-              contentPadding: EdgeInsets.zero,
-            ),
-            SwitchListTile(
-              title: const Text('失败回退 HTTP'),
-              subtitle: const Text('HTTPS 失败时尝试普通连接'),
-              value: _fallbackToHttp,
-              onChanged: _fetching
-                  ? null
-                  : (value) {
-                      setState(() {
-                        _fallbackToHttp = value;
-                      });
-                    },
-              contentPadding: EdgeInsets.zero,
             ),
             if (widget.favorite != null) ...[
               const SizedBox(height: 16),
@@ -286,7 +175,6 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                               port: int.parse(_portController.text),
                               alias: trimmedNewAlias,
                               customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
-                              trustConfig: _buildTrustConfig(),
                             ),
                           ),
                         );
@@ -322,7 +210,6 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                                 ip: _ipController.text,
                                 port: int.parse(_portController.text),
                                 alias: name.isEmpty ? response.body.alias : name,
-                                trustConfig: _buildTrustConfig(),
                               ),
                             ),
                           );

@@ -10,7 +10,6 @@ import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/pages/tabs/send_tab_vm.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
-import 'package:localsend_app/provider/device_policy_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -211,10 +210,26 @@ class SendTab extends StatelessWidget {
                     ),
                   ),
                 ...vm.nearbyDevices.map((device) {
-                  return _DeviceItem(
-                    device: device,
-                    vm: vm,
-                    horizontalPadding: _horizontalPadding,
+                  final favoriteEntry = vm.favoriteDevices.findDevice(device);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
+                    child: Hero(
+                      tag: 'device-${device.ip}',
+                      child: vm.sendMode == SendMode.multiple
+                          ? _MultiSendDeviceListTile(
+                              device: device,
+                              isFavorite: favoriteEntry != null,
+                              nameOverride: favoriteEntry?.alias,
+                              vm: vm,
+                            )
+                          : DeviceListTile(
+                              device: device,
+                              isFavorite: favoriteEntry != null,
+                              nameOverride: favoriteEntry?.alias,
+                              onFavoriteTap: () async => await vm.onToggleFavorite(context, device),
+                              onTap: () async => await vm.onTapDevice(context, device),
+                            ),
+                    ),
                   );
                 }),
                 const SizedBox(height: 10),
@@ -573,47 +588,5 @@ extension on SessionStatus {
       case SessionStatus.canceledByReceiver:
         return t.progressPage.total.title.canceledReceiver;
     }
-  }
-}
-
-class _DeviceItem extends StatelessWidget with Refena {
-  final Device device;
-  final SendTabVm vm;
-  final double horizontalPadding;
-
-  const _DeviceItem({
-    required this.device,
-    required this.vm,
-    required this.horizontalPadding,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final policy = ref.watch(devicePolicyProvider(device));
-    final trustInfo = policy.rawTrustConfig != null && policy.summary.isNotEmpty
-        ? policy.summary
-        : null;
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: 10, left: horizontalPadding, right: horizontalPadding),
-      child: Hero(
-        tag: 'device-${device.ip}',
-        child: vm.sendMode == SendMode.multiple
-            ? _MultiSendDeviceListTile(
-                device: device,
-                isFavorite: policy.isFavorite,
-                nameOverride: policy.favoriteAlias,
-                vm: vm,
-              )
-            : DeviceListTile(
-                device: device,
-                isFavorite: policy.isFavorite,
-                nameOverride: policy.favoriteAlias,
-                info: trustInfo,
-                onFavoriteTap: () async => await vm.onToggleFavorite(context, device),
-                onTap: () async => await vm.onTapDevice(context, device),
-              ),
-      ),
-    );
   }
 }
