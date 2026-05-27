@@ -348,7 +348,7 @@ class _ScanButton extends StatelessWidget {
           reverse: true,
           child: CustomIconButton(
             onPressed: () async {
-              await context.redux(nearbyDevicesProvider).dispatchAsync(StartNewScanSession());
+              context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
               await context.global.dispatchAsync(StartSmartScan(forceLegacy: true));
             },
             child: Icon(Icons.sync, color: iconColor),
@@ -360,7 +360,7 @@ class _ScanButton extends StatelessWidget {
     return _CircularPopupButton(
       tooltip: t.sendTab.scan,
       onSelected: (ip) async {
-        await context.redux(nearbyDevicesProvider).dispatchAsync(StartNewScanSession());
+        context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
         await context.global.dispatchAsync(StartLegacySubnetScan(subnets: [ip]));
       },
       itemBuilder: (_) {

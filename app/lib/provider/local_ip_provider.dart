@@ -1,13 +1,10 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:common/isolate.dart';
 import 'package:common/util/network_interfaces.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/model/state/network_state.dart';
-import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
-import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:logging/logging.dart';
@@ -72,28 +69,11 @@ class InitLocalIpAction extends ReduxAction<LocalIpService, NetworkState> {
 class FetchLocalIpAction extends AsyncReduxAction<LocalIpService, NetworkState> {
   @override
   Future<NetworkState> reduce() async {
-    final newIps = await _getIp(
-      whitelist: notifier._settingsService.state.networkWhitelist,
-      blacklist: notifier._settingsService.state.networkBlacklist,
-    );
-
-    final ipsChanged = !const ListEquality().equals(state.localIps, newIps);
-
-    if (ipsChanged && state.initialized) {
-      _logger.info('Network interfaces changed from ${state.localIps} to $newIps. Starting new scan session.');
-
-      try {
-        await ref.redux(nearbyDevicesProvider).dispatchAsync(StartNewScanSession());
-
-        await Future.microtask(() {});
-        ref.global.dispatchAsync(StartSmartScan(forceLegacy: true));
-      } catch (e) {
-        _logger.warning('Failed to start new scan session after network change', e);
-      }
-    }
-
     return NetworkState(
-      localIps: newIps,
+      localIps: await _getIp(
+        whitelist: notifier._settingsService.state.networkWhitelist,
+        blacklist: notifier._settingsService.state.networkBlacklist,
+      ),
       initialized: true,
     );
   }

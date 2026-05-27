@@ -46,6 +46,7 @@ import 'package:localsend_app/util/rust.dart';
 import 'package:localsend_app/util/simple_server.dart';
 import 'package:localsend_app/widget/dialogs/open_file_dialog.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -61,6 +62,10 @@ class ReceiveController {
   final ServerUtils server;
 
   ReceiveController(this.server);
+
+  /// Pre-planned file paths for the current session.
+  /// Key: sessionId, Value: Map<fileId, ResolvedFilePath>
+  final Map<String, Map<String, ResolvedFilePath>> _plannedFiles = {};
 
   /// Installs all routes for receiving files.
   void installRoutes({
@@ -167,13 +172,9 @@ class ReceiveController {
     }
 
     // Save device information
-    final currentSession = server.ref.read(nearbyDevicesProvider).scanSession;
     await server.ref
         .redux(nearbyDevicesProvider)
-        .dispatchAsync(RegisterDeviceAction(
-          requestDto.toDevice(request.ip, port, https, HttpDiscovery(ip: request.ip)),
-          scanSession: currentSession,
-        ));
+        .dispatchAsync(RegisterDeviceAction(requestDto.toDevice(request.ip, port, https, HttpDiscovery(ip: request.ip))));
     server.ref.notifier(discoveryLoggerProvider).addLog('[DISCOVER/TCP] Received "/register" HTTP request: ${requestDto.alias} (${request.ip})');
 
     final deviceInfo = server.ref.read(deviceInfoProvider);
@@ -367,29 +368,48 @@ class ReceiveController {
       return await request.respondJson(204);
     }
 
+    final updatedFiles = Map.fromEntries(
+      receiveState.files.values.map((entry) {
+        final desiredName = selection![entry.file.id];
+        return MapEntry(
+        entry.file.id,
+        ReceivingFile(
+          file: entry.file,
+          status: desiredName != null ? FileStatus.queue : FileStatus.skipped,
+          token: desiredName != null ? _uuid.v4() : null,
+          desiredName: desiredName,
+          path: null,
+          savedToGallery: false,
+          errorMessage: null,
+        ),
+      );
+    }),
+    );
+
+    final snapshot = ReceiveOptionsSnapshot(
+      destinationDirectory: receiveState.destinationDirectory,
+      cacheDirectory: receiveState.cacheDirectory,
+      saveToGallery: receiveState.saveToGallery,
+      files: updatedFiles.values
+          .where((f) => f.desiredName != null)
+          .map((f) => ReceiveFileConfig(
+            fileId: f.file.id,
+            desiredName: f.desiredName!,
+            fileType: f.file.fileType,
+          ))
+          .toList(),
+      createdDirectories: receiveState.createdDirectories,
+    );
+
+    _plannedFiles[sessionId] = await planFilePaths(snapshot);
+
     server.setState(
       (oldState) {
         final receiveState = oldState!.session!;
         return oldState.copyWith(
           session: receiveState.copyWith(
             status: SessionStatus.sending,
-            files: Map.fromEntries(
-              receiveState.files.values.map((entry) {
-                final desiredName = selection![entry.file.id];
-                return MapEntry(
-                  entry.file.id,
-                  ReceivingFile(
-                    file: entry.file,
-                    status: desiredName != null ? FileStatus.queue : FileStatus.skipped,
-                    token: desiredName != null ? _uuid.v4() : null,
-                    desiredName: desiredName,
-                    path: null,
-                    savedToGallery: false,
-                    errorMessage: null,
-                  ),
-                );
-              }),
-            ),
+            files: updatedFiles,
             responseHandler: null,
           ),
         );
@@ -501,6 +521,7 @@ class ReceiveController {
     );
     final fileType = receivingFile.file.fileType;
     final shouldSaveToGallery = receiveState.saveToGallery && (fileType == FileType.image || fileType == FileType.video);
+    final resolvedPath = _plannedFiles[receiveState.sessionId]?[fileId];
 
     String? filePath;
     bool savedToGallery = false;
@@ -528,6 +549,7 @@ class ReceiveController {
         lastAccessed: receivingFile.file.metadata?.lastAccessed,
         androidSdkInt: server.ref.read(deviceInfoProvider).androidSdkInt,
         createdDirectories: receiveState.createdDirectories,
+        resolvedPath: resolvedPath,
       );
       if (server.getState().session == null || !allowedStates.contains(server.getState().session!.status)) {
         return await request.respondJson(500, message: 'Server is in invalid state');
@@ -544,13 +566,14 @@ class ReceiveController {
         ),
       );
 
-      // Track it in history
+      final actualFileName = resolvedPath?.finalName ??
+          (filePath != null ? p.basename(filePath) : receivingFile.desiredName!);
       await server.ref
           .redux(receiveHistoryProvider)
           .dispatchAsync(
             AddHistoryEntryAction(
               entryId: fileId,
-              fileName: receivingFile.desiredName!,
+              fileName: actualFileName,
               fileType: receivingFile.file.fileType,
               path: filePath,
               savedToGallery: savedToGallery,
@@ -831,6 +854,7 @@ class ReceiveController {
       return;
     }
 
+    _plannedFiles.remove(sessionId);
     server.setState(
       (oldState) => oldState?.copyWith(
         session: null,

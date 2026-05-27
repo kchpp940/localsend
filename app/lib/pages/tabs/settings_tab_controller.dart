@@ -8,7 +8,6 @@ import 'package:localsend_app/pages/language_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_vm.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
-import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
@@ -23,7 +22,6 @@ final settingsTabControllerProvider = ReduxProvider<SettingsTabController, Setti
   final server = ref.notifier(serverProvider);
   final isolateController = ref.notifier(parentIsolateProvider);
   final localIpService = ref.notifier(localIpProvider);
-  final nearbyDevicesService = ref.notifier(nearbyDevicesProvider);
   final initialDeviceInfo = ref.read(deviceInfoProvider);
   final supportsDynamicColors = ref.read(dynamicColorsProvider) != null;
 
@@ -32,7 +30,6 @@ final settingsTabControllerProvider = ReduxProvider<SettingsTabController, Setti
     serverNotifier: server,
     isolateController: isolateController,
     localIpService: localIpService,
-    nearbyDevicesService: nearbyDevicesService,
     initialDeviceInfo: initialDeviceInfo,
     supportsDynamicColors: supportsDynamicColors,
   );
@@ -43,7 +40,6 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
   final ServerService _serverService;
   final IsolateController _isolateController;
   final LocalIpService _localIpService;
-  final NearbyDevicesService _nearbyDevicesService;
   final DeviceInfoResult _initialDeviceInfo;
   final bool _supportsDynamicColors;
 
@@ -52,14 +48,12 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
     required ServerService serverNotifier,
     required IsolateController isolateController,
     required LocalIpService localIpService,
-    required NearbyDevicesService nearbyDevicesService,
     required DeviceInfoResult initialDeviceInfo,
     required bool supportsDynamicColors,
   }) : _settingsService = settingsService,
        _serverService = serverNotifier,
        _isolateController = isolateController,
        _localIpService = localIpService,
-       _nearbyDevicesService = nearbyDevicesService,
        _initialDeviceInfo = initialDeviceInfo,
        _supportsDynamicColors = supportsDynamicColors;
 
@@ -142,8 +136,6 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
             await _settingsService.setAlias(newServerState.alias);
             await _settingsService.setPort(newServerState.port);
             external(_isolateController).dispatch(IsolateSendMulticastRestartListenerAction());
-            // Start a new scan session and refresh devices
-            external(_nearbyDevicesService).dispatchAsync(StartNewScanSession()); // ignore: unawaited_futures
             external(_localIpService).dispatchAsync(FetchLocalIpAction()); // ignore: unawaited_futures
           }
         } catch (e) {

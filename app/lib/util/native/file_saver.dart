@@ -26,6 +26,9 @@ final _saf = SafStream();
 ///
 /// [onProgress] is called every 100ms with the number of bytes saved.
 ///
+/// [plannedFile] is optional pre-planned file information. If provided, it will be used
+/// directly instead of calculating the path again, preventing race conditions.
+///
 /// Returns (savedToGallery, filePath):
 /// - savedToGallery: true if saved to gallery, false if saved to directory
 /// - filePath: absolute path to file (null when saved to gallery)
@@ -39,17 +42,20 @@ Future<(bool, String?)> saveFile({
   required Stream<Uint8List> stream,
   required void Function(int) onProgress,
   required Set<String> createdDirectories,
+  ResolvedFilePath? resolvedPath,
   int? androidSdkInt,
   DateTime? lastModified,
   DateTime? lastAccessed,
 }) async {
   final parentDirectory = saveToGallery ? await getCacheDirectory() : destinationDirectory;
 
-  final (destinationPath, documentUri, finalName) = await digestFilePathAndPrepareDirectory(
-    parentDirectory: parentDirectory,
-    fileName: fileName,
-    createdDirectories: createdDirectories,
-  );
+  final (destinationPath, documentUri, finalName) = resolvedPath != null
+      ? (resolvedPath.destinationPath, resolvedPath.documentUri, resolvedPath.finalName)
+      : await digestFilePathAndPrepareDirectory(
+          parentDirectory: parentDirectory,
+          fileName: fileName,
+          createdDirectories: createdDirectories,
+        );
 
   // When saveToGallery is enabled, cache directory is used so SAF is not needed
   if (!saveToGallery && androidSdkInt != null) {
@@ -75,6 +81,7 @@ Future<(bool, String?)> saveFile({
       }
     }
 
+    final fallbackPath = resolvedPath?.fallbackPath;
     if (safInfo != null) {
       final sessionID = safInfo.session;
       return await _saveFile(
@@ -86,6 +93,7 @@ Future<(bool, String?)> saveFile({
         isImage: isImage,
         stream: stream,
         onProgress: onProgress,
+        fallbackPath: fallbackPath,
         write: null,
         writeAsync: (data) async {
           await _saf.writeChunk(sessionID, data);
@@ -109,6 +117,7 @@ Future<(bool, String?)> saveFile({
     isImage: isImage,
     stream: stream,
     onProgress: onProgress,
+    fallbackPath: resolvedPath?.fallbackPath,
     write: sink.add,
     writeAsync: null,
     flush: sink.flush,
@@ -136,6 +145,7 @@ Future<(bool, String?)> _saveFile({
   required Set<String> createdDirectories,
   required bool isImage,
   required Stream<Uint8List> stream,
+  String? fallbackPath,
   required void Function(int) onProgress,
   required void Function(Uint8List data)? write,
   required Future<void> Function(Uint8List data)? writeAsync,
@@ -179,16 +189,18 @@ Future<(bool, String?)> _saveFile({
         if (e.type == GalExceptionType.notSupportedFormat) {
           _logger.info('File format not supported by gallery, moving to destination directory');
 
-          final (fallbackPath, _, _) = await digestFilePathAndPrepareDirectory(
-            parentDirectory: destinationDirectory,
-            fileName: fileName,
-            createdDirectories: createdDirectories,
-          );
+          final finalFallbackPath = fallbackPath ??
+              (await digestFilePathAndPrepareDirectory(
+                parentDirectory: destinationDirectory,
+                fileName: fileName,
+                createdDirectories: createdDirectories,
+              ))
+                  .$1;
 
-          _logger.info('Moving file from $destinationPath to $fallbackPath');
-          await File(destinationPath).rename(fallbackPath);
+          _logger.info('Moving file from $destinationPath to $finalFallbackPath');
+          await File(destinationPath).rename(finalFallbackPath);
           onProgress(savedBytes);
-          return (false, fallbackPath);
+          return (false, finalFallbackPath);
         }
         rethrow;
       }
@@ -204,6 +216,43 @@ Future<(bool, String?)> _saveFile({
       _logger.warning('Could not delete file', e);
     }
     rethrow;
+  }
+}
+
+Future<bool> _fileExistsCaseInsensitive(String path) async {
+  if (Platform.isWindows || Platform.isMacOS) {
+    final file = File(path);
+    if (await file.exists()) {
+      return true;
+    }
+    final parentDir = Directory(path.parentPath());
+    if (!await parentDir.exists()) {
+      return false;
+    }
+    final targetBasename = p.basename(path).toLowerCase();
+    await for (final entity in parentDir.list()) {
+      if (p.basename(entity.path).toLowerCase() == targetBasename) {
+        return true;
+      }
+    }
+    return false;
+  } else {
+    return File(path).exists();
+  }
+}
+
+Future<void> _ensureDirectoryExists(String dir, String parentDirectory, Set<String> createdDirectories) async {
+  if (!p.isWithin(parentDirectory, dir)) {
+    throw 'Path traversal detected';
+  }
+  if (createdDirectories.contains(dir)) {
+    return;
+  }
+  try {
+    await Directory(dir).create(recursive: true);
+    createdDirectories.add(dir);
+  } catch (e) {
+    _logger.warning('Could not create directory', e);
   }
 }
 
@@ -223,39 +272,33 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
       }
       documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName.parentPath());
     } else {
-      // root directory
       documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: null);
     }
 
-    // destinationUri is for the history
-    // documentUri is for SAF to save the file, it should point to the parent directory
     final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName);
     return (destinationUri, documentUri, p.basename(fileName));
   }
 
-  final actualFileName = legalizeFilename(p.basename(fileName), os: Platform.operatingSystem);
-  final fileNameParts = p.split(fileName);
-  final dir = p.joinAll([parentDirectory, ...fileNameParts.take(fileNameParts.length - 1)]);
+  final normalizedFileName = fileName.replaceAll('\\', '/');
+  final fileNameParts = p.split(normalizedFileName);
+  final actualBasename = legalizeFilename(p.basename(normalizedFileName), os: Platform.operatingSystem);
+  final relativeDirParts = fileNameParts.take(fileNameParts.length - 1);
+  final dir = relativeDirParts.isNotEmpty
+      ? p.joinAll([parentDirectory, ...relativeDirParts])
+      : parentDirectory;
 
-  if (fileNameParts.length > 1) {
-    // Check path traversal
-    if (!p.isWithin(parentDirectory, dir)) {
-      throw 'Path traversal detected';
-    }
-
-    try {
-      Directory(dir).createSync(recursive: true);
-    } catch (e) {
-      _logger.warning('Could not create directory', e);
-    }
+  if (relativeDirParts.isNotEmpty) {
+    await _ensureDirectoryExists(dir, parentDirectory, createdDirectories);
   }
 
   String destinationPath;
   int counter = 1;
   do {
-    destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
+    final finalBasename = counter == 1 ? actualBasename : actualBasename.withCount(counter);
+    destinationPath = p.join(dir, finalBasename);
     counter++;
-  } while (await File(destinationPath).exists());
+  } while (await _fileExistsCaseInsensitive(destinationPath));
+
   return (destinationPath, null, p.basename(destinationPath));
 }
 
@@ -277,4 +320,145 @@ SdCardPath? getSdCardPath(String path) {
     return null;
   }
   return SdCardPath(match.group(1)!, match.group(2)!);
+}
+
+class ReceiveFileConfig {
+  final String fileId;
+  final String desiredName;
+  final FileType fileType;
+
+  const ReceiveFileConfig({
+    required this.fileId,
+    required this.desiredName,
+    required this.fileType,
+  });
+}
+
+class ReceiveOptionsSnapshot {
+  final String destinationDirectory;
+  final String cacheDirectory;
+  final bool saveToGallery;
+  final List<ReceiveFileConfig> files;
+  final Set<String> createdDirectories;
+
+  const ReceiveOptionsSnapshot({
+    required this.destinationDirectory,
+    required this.cacheDirectory,
+    required this.saveToGallery,
+    required this.files,
+    required this.createdDirectories,
+  });
+}
+
+class ResolvedFilePath {
+  final String destinationPath;
+  final String finalName;
+  final String? documentUri;
+  final String? fallbackPath;
+
+  const ResolvedFilePath({
+    required this.destinationPath,
+    required this.finalName,
+    this.documentUri,
+    this.fallbackPath,
+  });
+}
+
+Future<Map<String, ResolvedFilePath>> planFilePaths(ReceiveOptionsSnapshot options) async {
+  final destinationDirectory = options.destinationDirectory;
+  final cacheDirectory = options.cacheDirectory;
+  final saveToGallery = options.saveToGallery;
+  final files = options.files;
+  final createdDirectories = options.createdDirectories;
+  final planned = <String, ResolvedFilePath>{};
+  final reservedPaths = <String>{};
+
+  if (destinationDirectory.startsWith('content://')) {
+    for (final file in files) {
+      final fileId = file.fileId;
+      final desiredName = file.desiredName;
+      final normalizedName = desiredName.replaceAll('\\', '/');
+      final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(
+        treeUri: destinationDirectory,
+        suffix: normalizedName,
+      );
+      final dirSuffix = normalizedName.contains('/') ? normalizedName.parentPath() : null;
+      final documentUri = ContentUriHelper.convertTreeUriToDocumentUri(
+        treeUri: destinationDirectory,
+        suffix: dirSuffix,
+      );
+      if (normalizedName.contains('/')) {
+        try {
+          await android_channel.createMissingDirectoriesAndroid(
+            parentUri: destinationDirectory,
+            fileName: normalizedName,
+            createdDirectories: createdDirectories,
+          );
+        } catch (e) {
+          _logger.warning('Could not create missing directories', e);
+        }
+      }
+      planned[fileId] = ResolvedFilePath(
+        destinationPath: destinationUri,
+        finalName: p.basename(normalizedName),
+        documentUri: documentUri,
+      );
+    }
+    return planned;
+  }
+
+  for (final file in files) {
+    final fileId = file.fileId;
+    final desiredName = file.desiredName;
+    final fileType = file.fileType;
+    final shouldSaveToGallery = saveToGallery && (fileType == FileType.image || fileType == FileType.video);
+    final effectiveParent = shouldSaveToGallery ? cacheDirectory : destinationDirectory;
+
+    final normalizedFileName = desiredName.replaceAll('\\', '/');
+    final fileNameParts = p.split(normalizedFileName);
+    final actualBasename = legalizeFilename(p.basename(normalizedFileName), os: Platform.operatingSystem);
+    final relativeDirParts = fileNameParts.take(fileNameParts.length - 1);
+
+    String? fallbackPath;
+    if (shouldSaveToGallery) {
+      final fallbackDir = relativeDirParts.isNotEmpty
+          ? p.joinAll([destinationDirectory, ...relativeDirParts])
+          : destinationDirectory;
+      if (relativeDirParts.isNotEmpty) {
+        await _ensureDirectoryExists(fallbackDir, destinationDirectory, createdDirectories);
+      }
+
+      int fallbackCounter = 1;
+      do {
+        final fallbackBasename = fallbackCounter == 1 ? actualBasename : actualBasename.withCount(fallbackCounter);
+        fallbackPath = p.join(fallbackDir, fallbackBasename);
+        fallbackCounter++;
+      } while (reservedPaths.contains(fallbackPath.toLowerCase()) || await _fileExistsCaseInsensitive(fallbackPath));
+      reservedPaths.add(fallbackPath.toLowerCase());
+    }
+
+    final dir = relativeDirParts.isNotEmpty
+        ? p.joinAll([effectiveParent, ...relativeDirParts])
+        : effectiveParent;
+    if (relativeDirParts.isNotEmpty && !shouldSaveToGallery) {
+      await _ensureDirectoryExists(dir, effectiveParent, createdDirectories);
+    }
+
+    String destinationPath;
+    int counter = 1;
+    do {
+      final finalBasename = counter == 1 ? actualBasename : actualBasename.withCount(counter);
+      destinationPath = p.join(dir, finalBasename);
+      counter++;
+    } while (reservedPaths.contains(destinationPath.toLowerCase()) || await _fileExistsCaseInsensitive(destinationPath));
+
+    reservedPaths.add(destinationPath.toLowerCase());
+    planned[fileId] = ResolvedFilePath(
+      destinationPath: destinationPath,
+      finalName: p.basename(destinationPath),
+      fallbackPath: fallbackPath,
+    );
+  }
+
+  return planned;
 }
