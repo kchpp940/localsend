@@ -8,7 +8,6 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/provider/network/send_queue_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/native/taskbar_helper.dart';
 import 'package:localsend_app/widget/animations/initial_fade_transition.dart';
@@ -24,13 +23,11 @@ class SendPage extends StatefulWidget {
   final bool showAppBar;
   final bool closeSessionOnClose;
   final String sessionId;
-  final String? taskId;
 
   const SendPage({
     required this.showAppBar,
     required this.closeSessionOnClose,
     required this.sessionId,
-    this.taskId,
   });
 
   @override
@@ -59,12 +56,7 @@ class _SendPageState extends State<SendPage> with Refena {
       _myDevice = myDevice;
       _targetDevice = sendState.target;
     });
-
-    if (widget.taskId != null) {
-      ref.notifier(sendQueueProvider).cancelTask(widget.taskId!);
-    } else {
-      ref.notifier(sendProvider).cancelSession(widget.sessionId);
-    }
+    ref.notifier(sendProvider).cancelSession(widget.sessionId);
   }
 
   @override

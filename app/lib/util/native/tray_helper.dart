@@ -4,10 +4,7 @@ import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/state/send/send_queue_state.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
-import 'package:localsend_app/provider/network/send_queue_provider.dart';
-import 'package:localsend_app/util/file_size_helper.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -103,61 +100,5 @@ Future<void> showFromTray() async {
 Future<void> destroyTray() async {
   if (!checkPlatform([TargetPlatform.linux])) {
     await tm.trayManager.destroy();
-  }
-}
-
-Future<void> updateTrayMenuWithQueueStatus() async {
-  if (!checkPlatformHasTray()) {
-    return;
-  }
-
-  try {
-    final queueState = RefenaScope.defaultRef.read(sendQueueProvider);
-    final activeTasks = queueState.activeTasks;
-
-    final items = <tm.MenuItem>[
-      tm.MenuItem(
-        key: TrayEntry.open.name,
-        label: t.tray.open,
-      ),
-    ];
-
-    if (activeTasks.isNotEmpty) {
-      items.add(tm.MenuItem.separator());
-      items.add(tm.MenuItem(
-        label: '--- ${t.tray.transferQueue} (${activeTasks.length}) ---',
-        disabled: true,
-      ));
-
-      for (final task in activeTasks.take(5)) {
-        final statusLabel = switch (task.status) {
-          SendQueueTaskStatus.queued => t.tray.queued,
-          SendQueueTaskStatus.running => t.tray.sending,
-          SendQueueTaskStatus.paused => t.tray.paused,
-          _ => '',
-        };
-        items.add(tm.MenuItem(
-          label: '${task.target.alias}: ${task.files.length} ${t.tray.files} - $statusLabel',
-          disabled: true,
-        ));
-      }
-
-      if (activeTasks.length > 5) {
-        items.add(tm.MenuItem(
-          label: '... ${t.tray.moreTasks(n: activeTasks.length - 5)}',
-          disabled: true,
-        ));
-      }
-    }
-
-    items.add(tm.MenuItem.separator());
-    items.add(tm.MenuItem(
-      key: TrayEntry.close.name,
-      label: defaultTargetPlatform == TargetPlatform.windows ? t.tray.closeWindows : t.tray.close,
-    ));
-
-    await tm.trayManager.setContextMenu(tm.Menu(items: items));
-  } catch (e) {
-    _logger.warning('Failed to update tray menu', e);
   }
 }

@@ -9,11 +9,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/state/send/send_queue_task.dart';
-import 'package:localsend_app/model/state/send/send_queue_task_status.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/provider/network/send_queue_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -38,13 +35,11 @@ class ProgressPage extends StatefulWidget {
   final bool showAppBar;
   final bool closeSessionOnClose;
   final String sessionId;
-  final String? taskId;
 
   const ProgressPage({
     required this.showAppBar,
     required this.closeSessionOnClose,
     required this.sessionId,
-    this.taskId,
   });
 
   @override
@@ -152,24 +147,20 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       false => true,
     };
     if (result) {
-      if (widget.taskId != null) {
-        ref.notifier(sendQueueProvider).cancelTask(widget.taskId!);
-      } else {
-        final receiveSession = ref.read(serverProvider)?.session;
-        final sendState = ref.read(sendProvider)[widget.sessionId];
+      final receiveSession = ref.read(serverProvider)?.session;
+      final sendState = ref.read(sendProvider)[widget.sessionId];
 
-        if (receiveSession != null) {
-          if (receiveSession.status == SessionStatus.sending) {
-            ref.notifier(serverProvider).cancelSession();
-          } else {
-            ref.notifier(serverProvider).closeSession();
-          }
-        } else if (sendState != null) {
-          if (sendState.status == SessionStatus.sending) {
-            ref.notifier(sendProvider).cancelSession(widget.sessionId);
-          } else {
-            ref.notifier(sendProvider).closeSession(widget.sessionId);
-          }
+      if (receiveSession != null) {
+        if (receiveSession.status == SessionStatus.sending) {
+          ref.notifier(serverProvider).cancelSession();
+        } else {
+          ref.notifier(serverProvider).closeSession();
+        }
+      } else if (sendState != null) {
+        if (sendState.status == SessionStatus.sending) {
+          ref.notifier(sendProvider).cancelSession(widget.sessionId);
+        } else {
+          ref.notifier(sendProvider).closeSession(widget.sessionId);
         }
       }
     }
@@ -190,10 +181,6 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   @override
   Widget build(BuildContext context) {
     final progressNotifier = ref.watch(progressProvider);
-
-    // 当有 taskId 时，优先从 SendQueueTask 获取状态
-    final task = widget.taskId != null ? ref.watch(sendQueueProvider).getTaskById(widget.taskId!) : null;
-
     final currBytes = _files.fold<int>(
       0,
       (prev, curr) => prev + ((progressNotifier.getProgress(sessionId: widget.sessionId, fileId: curr.id) * curr.size).round()),
@@ -204,17 +191,13 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
     final SessionState? commonSessionState = receiveSession ?? sendSession;
 
-    // 当有 taskId 且 task 已归档最终数据时，使用 task 的归档数据
-    final SessionStatus status;
-    if (task != null && task.status.isFinished) {
-      status = _mapTaskStatusToSessionStatus(task.status);
-    } else if (commonSessionState != null) {
-      status = commonSessionState.status;
-    } else {
+    if (commonSessionState == null) {
       return Scaffold(
         body: Container(),
       );
     }
+
+    final status = commonSessionState.status;
 
     if (status == SessionStatus.sending) {
       // ignore: discarded_futures
@@ -226,8 +209,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     }
 
     final title = receiveSession != null ? t.progressPage.titleReceiving : t.progressPage.titleSending;
-    final startTime = task?.startTime ?? commonSessionState?.startTime;
-    final endTime = task?.endTime ?? commonSessionState?.endTime;
+    final startTime = commonSessionState.startTime;
+    final endTime = commonSessionState.endTime;
     final int? speedInBytes;
     if (startTime != null && currBytes >= 500 * 1024) {
       speedInBytes = getFileSpeed(start: startTime, end: endTime ?? DateTime.now().millisecondsSinceEpoch, bytes: currBytes);
@@ -241,11 +224,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       speedInBytes = null;
     }
 
-    // 当有 taskId 且 task 有归档的文件结果时，使用归档数据
-    final fileStatusMap = task?.finalFileResults != null
-        ? {for (final f in task.finalFileResults!) f.fileId: f.success ? FileStatus.finished : FileStatus.failed}
-        : (receiveSession?.files.map((k, f) => MapEntry(k, f.status)) ?? sendSession?.files.map((k, f) => MapEntry(k, f.status)) ?? {});
-    final finishedCount = task?.finalSuccessCount ?? fileStatusMap.values.where((s) => s == FileStatus.finished).length;
+    final fileStatusMap = receiveSession?.files.map((k, f) => MapEntry(k, f.status)) ?? sendSession!.files.map((k, f) => MapEntry(k, f.status));
+    final finishedCount = fileStatusMap.values.where((s) => s == FileStatus.finished).length;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, result) {
@@ -315,7 +295,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
                 if (index == 1) {
                   // error card
-                  final errorMessage = task?.errorMessage ?? sendSession?.errorMessage;
+                  final errorMessage = sendSession?.errorMessage;
                   if (errorMessage == null) {
                     return Container();
                   }
@@ -339,13 +319,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 }
 
                 final String? errorMessage;
-                if (task?.finalFileResults != null) {
-                  final fileResult = task.finalFileResults!.firstWhere(
-                    (f) => f.fileId == file.id,
-                    orElse: () => SendQueueTaskFile(fileId: file.id, fileName: file.fileName, fileSize: file.size, success: false),
-                  );
-                  errorMessage = fileResult.errorMessage;
-                } else if (receiveSession != null) {
+                if (receiveSession != null) {
                   errorMessage = receiveSession.files[file.id]!.errorMessage;
                 } else if (sendSession != null) {
                   errorMessage = sendSession.files[file.id]!.errorMessage;
@@ -596,21 +570,6 @@ extension on FileStatus {
       case FileStatus.finished:
         return Theme.of(context).colorScheme.primary;
     }
-  }
-}
-
-SessionStatus _mapTaskStatusToSessionStatus(SendQueueTaskStatus status) {
-  switch (status) {
-    case SendQueueTaskStatus.queued:
-    case SendQueueTaskStatus.running:
-    case SendQueueTaskStatus.paused:
-      return SessionStatus.sending;
-    case SendQueueTaskStatus.completed:
-      return SessionStatus.finished;
-    case SendQueueTaskStatus.failed:
-      return SessionStatus.finishedWithErrors;
-    case SendQueueTaskStatus.canceled:
-      return SessionStatus.canceledBySender;
   }
 }
 

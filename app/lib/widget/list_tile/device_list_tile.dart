@@ -40,37 +40,51 @@ class DeviceListTile extends StatelessWidget {
               onPressed: onFavoriteTap,
             )
           : null,
-      subTitle: Wrap(
-        runSpacing: 10,
-        spacing: 10,
+      subTitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Wrap(
+            runSpacing: 10,
+            spacing: 10,
+            children: [
+              if (progress != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: CustomProgressBar(progress: progress!),
+                )
+              else ...[
+                if (device.ip != null)
+                  DeviceBadge(
+                    backgroundColor: badgeColor,
+                    foregroundColor: Colors.grey,
+                    label: device.https ? 'LAN • HTTPS' : 'LAN • HTTP',
+                  )
+                else
+                  DeviceBadge(
+                    backgroundColor: badgeColor,
+                    foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                    label: 'WebRTC',
+                  ),
+                if (device.deviceModel != null)
+                  DeviceBadge(
+                    backgroundColor: badgeColor,
+                    foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                    label: device.deviceModel!,
+                  ),
+              ],
+            ],
+          ),
           if (info != null)
-            Text(info!, style: const TextStyle(color: Colors.grey))
-          else if (progress != null)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: CustomProgressBar(progress: progress!),
-            )
-          else ...[
-            if (device.ip != null)
-              DeviceBadge(
-                backgroundColor: badgeColor,
-                foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                label: 'LAN • HTTP',
-              )
-            else
-              DeviceBadge(
-                backgroundColor: badgeColor,
-                foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                label: 'WebRTC',
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(
+                info!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontSize: 12,
+                ),
               ),
-            if (device.deviceModel != null)
-              DeviceBadge(
-                backgroundColor: badgeColor,
-                foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                label: device.deviceModel!,
-              ),
-          ],
+            ),
         ],
       ),
       onTap: onTap,

@@ -12,12 +12,14 @@ import 'package:common/util/sleep.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
+import 'package:localsend_app/model/send/send_policy_snapshot.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/device_policy_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -47,31 +49,45 @@ final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
 
-  final Map<String, Completer<void>> _pauseCompleters = {};
-  final Map<String, bool> _pausedSessions = {};
-
   @override
   Map<String, SendSessionState> init() {
     return {};
   }
 
   /// Starts a session.
-  /// If [background] is true, then the session closes itself on success and no pages will be open
-  /// If [background] is false, then this method will open pages by itself and waits for user input to close the session.
+  /// Policy snapshot is captured at the moment this method is called.
+  /// The snapshot is immutable and used for the entire session lifecycle.
   Future<void> startSession({
     required Device target,
     required List<CrossFile> files,
-    required bool background,
+    bool? background,
   }) async {
     final client = ref.read(httpProvider).v2;
     final sessionId = _uuid.v4();
 
+    // Capture policy snapshot at session creation time
+    // This is the ONLY place where policy is resolved
+    // The snapshot is immutable and will not change during transmission
+    final policy = ref.read(devicePolicyProvider(target));
+    final policySnapshot = SendPolicySnapshot(
+      sendMode: policy.sendMode,
+      skipConfirmation: policy.skipConfirmation,
+      preferHttps: policy.preferHttps,
+      fallbackToHttp: policy.fallbackToHttp,
+    );
+
+    // Determine background mode:
+    // 1. Use explicit parameter if provided
+    // 2. Otherwise use policy's background mode (from sendMode)
+    final effectiveBackground = background ?? policySnapshot.useBackgroundMode;
+
     final requestState = SendSessionState(
       sessionId: sessionId,
       remoteSessionId: null,
-      background: background,
+      background: effectiveBackground,
       status: SessionStatus.waiting,
       target: target,
+      policySnapshot: policySnapshot,
       files: Map.fromEntries(
         await Future.wait(
           files.map((file) async {
@@ -135,7 +151,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       state: (_) => requestState,
     );
 
-    if (!background) {
+    if (!effectiveBackground) {
       // ignore: use_build_context_synchronously, unawaited_futures
       Routerino.context.push(
         () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
@@ -147,18 +163,53 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     bool invalidPin;
     bool pinFirstAttempt = true;
     String? pin;
+
+    // Use the policy snapshot captured at session creation time
+    // This ensures the policy doesn't change mid-transmission
+    final sessionPolicy = requestState.policySnapshot;
+
     do {
       invalidPin = false;
       try {
-        response = await client.prepareUpload(
-          protocol: target.getProtocolType(),
-          ip: target.ip!,
-          port: target.port,
-          payload: requestDto,
-          // TODO
-          publicKey: null,
-          pin: pin,
-        );
+        final protocolsToTry = <rust_model.ProtocolType>[];
+        if (sessionPolicy.preferHttps) {
+          protocolsToTry.add(rust_model.ProtocolType.https);
+          if (sessionPolicy.fallbackToHttp) {
+            protocolsToTry.add(rust_model.ProtocolType.http);
+          }
+        } else {
+          protocolsToTry.add(rust_model.ProtocolType.http);
+        }
+
+        dynamic lastError;
+        for (final protocol in protocolsToTry) {
+          try {
+            response = await client.prepareUpload(
+              protocol: protocol,
+              ip: target.ip!,
+              port: target.port,
+              payload: requestDto,
+              // TODO
+              publicKey: null,
+              pin: pin,
+            );
+            lastError = null;
+            break;
+          } on rust_http.RsHttpClientError_StatusCode catch (e) {
+            lastError = e;
+            if (protocol == protocolsToTry.last) {
+              rethrow;
+            }
+          } catch (e) {
+            lastError = e;
+            if (protocol == protocolsToTry.last) {
+              rethrow;
+            }
+          }
+        }
+        if (lastError != null) {
+          throw lastError;
+        }
       } on rust_http.RsHttpClientError_StatusCode catch (e) {
         switch (e.status) {
           case 401:
@@ -595,421 +646,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       sessionId: sessionId,
       state: (s) => s?.copyWith(background: background),
     );
-  }
-
-  Future<String> startSessionFromQueue({
-    required Device target,
-    required List<CrossFile> files,
-    required String taskId,
-  }) async {
-    final completer = Completer<String>();
-
-    unawaited(() async {
-      try {
-        final sessionId = _uuid.v4();
-
-        final requestState = SendSessionState(
-          sessionId: sessionId,
-          remoteSessionId: null,
-          background: true,
-          status: SessionStatus.waiting,
-          target: target,
-          files: Map.fromEntries(
-            await Future.wait(
-              files.map((file) async {
-                final id = _uuid.v4();
-                return MapEntry(
-                  id,
-                  SendingFile(
-                    file: FileDto(
-                      id: id,
-                      fileName: file.name,
-                      size: file.size,
-                      fileType: file.fileType,
-                      hash: null,
-                      preview: files.length == 1 && files.first.fileType == FileType.text && files.first.bytes != null
-                          ? utf8.decode(files.first.bytes!)
-                          : null,
-                      metadata: file.lastModified != null || file.lastAccessed != null
-                          ? FileMetadata(
-                              lastModified: file.lastModified,
-                              lastAccessed: file.lastAccessed,
-                            )
-                          : null,
-                    ),
-                    status: FileStatus.queue,
-                    token: null,
-                    thumbnail: file.thumbnail,
-                    asset: file.asset,
-                    path: file.path,
-                    bytes: file.bytes,
-                    errorMessage: null,
-                  ),
-                );
-              }),
-            ),
-          ),
-          startTime: null,
-          endTime: null,
-          sendingTasks: [],
-          errorMessage: null,
-        );
-
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (_) => requestState,
-        );
-
-        if (!completer.isCompleted) {
-          completer.complete(sessionId);
-        }
-
-        await _handleSession(sessionId, target, requestState);
-      } catch (e) {
-        if (!completer.isCompleted) {
-          completer.completeError(e);
-        }
-      }
-    }());
-
-    return completer.future;
-  }
-
-  Future<void> _handleSession(String sessionId, Device target, SendSessionState requestState) async {
-    final client = ref.read(httpProvider).v2;
-    final originDevice = ref.read(deviceFullInfoProvider);
-
-    final requestDto = rust_model.PrepareUploadRequestDto(
-      info: rust_model.RegisterDto(
-        alias: originDevice.alias,
-        version: originDevice.version,
-        deviceModel: originDevice.deviceModel,
-        deviceType: originDevice.deviceType.toRust(),
-        token: originDevice.fingerprint,
-        port: originDevice.port,
-        protocol: originDevice.https ? rust_model.ProtocolType.https : rust_model.ProtocolType.http,
-        hasWebInterface: originDevice.download,
-      ),
-      files: {
-        for (final entry in requestState.files.entries) entry.key: entry.value.file.toRust(),
-      },
-    );
-
-    rust_http.PrepareUploadResult? response;
-    String? pin;
-    bool pinFirstAttempt = true;
-
-    while (true) {
-      if (_pausedSessions[sessionId] ?? false) {
-        await _waitForResume(sessionId);
-      }
-
-      try {
-        response = await client.prepareUpload(
-          protocol: target.getProtocolType(),
-          ip: target.ip!,
-          port: target.port,
-          payload: requestDto,
-          publicKey: null,
-          pin: pin,
-        );
-        break;
-      } on rust_http.RsHttpClientError_StatusCode catch (e) {
-        if (e.status == 401) {
-          state = state.updateSession(
-            sessionId: sessionId,
-            state: (s) => s?.copyWith(
-              status: SessionStatus.canceledBySender,
-              errorMessage: 'PIN required',
-            ),
-          );
-          return;
-        } else if (e.status == 403) {
-          state = state.updateSession(
-            sessionId: sessionId,
-            state: (s) => s?.copyWith(status: SessionStatus.declined),
-          );
-          return;
-        } else if (e.status == 409) {
-          state = state.updateSession(
-            sessionId: sessionId,
-            state: (s) => s?.copyWith(status: SessionStatus.recipientBusy),
-          );
-          return;
-        } else if (e.status == 429) {
-          state = state.updateSession(
-            sessionId: sessionId,
-            state: (s) => s?.copyWith(status: SessionStatus.tooManyAttempts),
-          );
-          return;
-        } else {
-          state = state.updateSession(
-            sessionId: sessionId,
-            state: (s) => s?.copyWith(
-              status: SessionStatus.finishedWithErrors,
-              errorMessage: e.humanErrorMessage,
-            ),
-          );
-          return;
-        }
-      } catch (e) {
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (s) => s?.copyWith(
-            status: SessionStatus.finishedWithErrors,
-            errorMessage: e.humanErrorMessage,
-          ),
-        );
-        return;
-      }
-    }
-
-    if (response == null) {
-      return;
-    }
-
-    final Map<String, String> fileMap;
-    if (response.statusCode == 204) {
-      fileMap = {};
-    } else {
-      try {
-        fileMap = response.response!.files;
-        final remoteSessionId = response.response!.sessionId;
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (s) => s?.copyWith(remoteSessionId: remoteSessionId),
-        );
-      } catch (e) {
-        state = state.updateSession(
-          sessionId: sessionId,
-          state: (s) => s?.copyWith(
-            status: SessionStatus.finishedWithErrors,
-            errorMessage: e.humanErrorMessage,
-          ),
-        );
-        return;
-      }
-    }
-
-    if (fileMap.isEmpty) {
-      state = state.updateSession(
-        sessionId: sessionId,
-        state: (s) => s?.copyWith(status: SessionStatus.finished),
-      );
-      return;
-    }
-
-    final sendingFiles = {
-      for (final file in requestState.files.values)
-        file.file.id: fileMap.containsKey(file.file.id) ? file.copyWith(token: fileMap[file.file.id]) : file.copyWith(status: FileStatus.skipped),
-    };
-
-    state = state.updateSession(
-      sessionId: sessionId,
-      state: (s) => s?.copyWith(
-        status: SessionStatus.sending,
-        files: sendingFiles,
-      ),
-    );
-
-    await _sendLoopWithPauseSupport(sessionId, target, sendingFiles);
-  }
-
-  Future<void> _sendLoopWithPauseSupport(String sessionId, Device target, Map<String, SendingFile> files) async {
-    state = state.updateSession(
-      sessionId: sessionId,
-      state: (s) => s?.copyWith(startTime: DateTime.now().millisecondsSinceEpoch),
-    );
-
-    final queue = Queue<SendingFile>()..addAll(files.values);
-    final concurrency = ref.read(parentIsolateProvider).uploadIsolateCount;
-
-    final futures = List.generate(concurrency, (index) async {
-      while (true) {
-        if (_pausedSessions[sessionId] ?? false) {
-          await _waitForResume(sessionId);
-        }
-
-        final file = switch (queue.isEmpty) {
-          true => null,
-          false => queue.removeFirst(),
-        };
-
-        if (file == null) {
-          break;
-        }
-
-        await _sendFileWithPauseSupport(
-          sessionId: sessionId,
-          isolateIndex: index,
-          file: file,
-          isRetry: false,
-        );
-      }
-    });
-
-    await Future.wait(futures);
-
-    _finish(sessionId: sessionId);
-  }
-
-  Future<bool> _sendFileWithPauseSupport({
-    required String sessionId,
-    required int isolateIndex,
-    required SendingFile file,
-    required bool isRetry,
-  }) async {
-    final token = file.token;
-    if (token == null) {
-      return true;
-    }
-
-    final status = state[sessionId]?.status;
-    const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
-    if (status == null || !allowedStates.contains(status)) {
-      return false;
-    }
-
-    if (_pausedSessions[sessionId] ?? false) {
-      await _waitForResume(sessionId);
-    }
-
-    final remoteSessionId = state[sessionId]!.remoteSessionId;
-    final target = state[sessionId]!.target;
-
-    if (isRetry) {
-      state = state.updateSession(
-        sessionId: sessionId,
-        state: (s) => s?.copyWith(
-          status: SessionStatus.sending,
-          files: s.files.map((key, value) {
-            if (key == file.file.id) {
-              return MapEntry(key, value.copyWith(status: FileStatus.queue, errorMessage: null));
-            }
-            return MapEntry(key, value);
-          }),
-        ),
-      );
-    }
-
-    state = state.updateSession(
-      sessionId: sessionId,
-      state: (s) => s?.withFileStatus(file.file.id, FileStatus.sending, null),
-    );
-
-    final taskResult = ref
-        .redux(parentIsolateProvider)
-        .dispatchTakeResult(
-          IsolateHttpUploadAction(
-            isolateIndex: isolateIndex,
-            remoteSessionId: remoteSessionId,
-            remoteFileToken: token,
-            fileId: file.file.id,
-            filePath: file.path,
-            fileBytes: file.bytes,
-            mime: file.file.lookupMime(),
-            fileSize: file.file.size,
-            device: target,
-          ),
-        );
-
-    String? fileError;
-    try {
-      state = state.updateSession(
-        sessionId: sessionId,
-        state: (s) => s?.copyWith(
-          sendingTasks: [
-            ...?s.sendingTasks,
-            SendingTask(
-              isolateIndex: isolateIndex,
-              taskId: taskResult.taskId,
-            ),
-          ],
-        ),
-      );
-
-      await for (final progress in taskResult.progress) {
-        if (_pausedSessions[sessionId] ?? false) {
-          _cancelRunningRequest(isolateIndex, taskResult.taskId);
-          state = state.updateSession(
-            sessionId: sessionId,
-            state: (s) => s?.withFileStatus(file.file.id, FileStatus.queue, null),
-          );
-          return false;
-        }
-
-        ref
-            .notifier(progressProvider)
-            .setProgress(
-              sessionId: sessionId,
-              fileId: file.file.id,
-              progress: progress,
-            );
-      }
-
-      ref
-          .notifier(progressProvider)
-          .setProgress(
-            sessionId: sessionId,
-            fileId: file.file.id,
-            progress: 1,
-          );
-    } catch (e, st) {
-      fileError = e.humanErrorMessage;
-    } finally {
-      state = state.updateSession(
-        sessionId: sessionId,
-        state: (s) => s?.copyWith(
-          sendingTasks: s.sendingTasks?.where((task) => !(task.isolateIndex == isolateIndex && task.taskId == taskResult.taskId)).toList(),
-        ),
-      );
-    }
-
-    state = state.updateSession(
-      sessionId: sessionId,
-      state: (s) => s?.withFileStatus(file.file.id, fileError != null ? FileStatus.failed : FileStatus.finished, fileError),
-    );
-
-    if (isRetry) {
-      final state = this.state[sessionId];
-      if (state != null && state.files.values.map((e) => e.status).isFinishedOrError) {
-        _finish(sessionId: sessionId);
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  Future<void> _waitForResume(String sessionId) async {
-    final completer = _pauseCompleters.putIfAbsent(sessionId, () => Completer<void>());
-    await completer.future;
-  }
-
-  void _cancelRunningRequest(int isolateIndex, int taskId) {
-    ref
-        .redux(parentIsolateProvider)
-        .dispatch(
-          IsolateHttpUploadCancelAction(
-            isolateIndex: isolateIndex,
-            taskId: taskId,
-          ),
-        );
-  }
-
-  void pauseSession(String sessionId) {
-    _pausedSessions[sessionId] = true;
-    final sessionState = state[sessionId];
-    if (sessionState != null) {
-      for (final task in sessionState.sendingTasks ?? <SendingTask>[]) {
-        _cancelRunningRequest(task.isolateIndex, task.taskId);
-      }
-    }
-  }
-
-  void resumeSession(String sessionId) {
-    _pausedSessions[sessionId] = false;
-    _pauseCompleters.remove(sessionId)?.complete();
   }
 }
 
