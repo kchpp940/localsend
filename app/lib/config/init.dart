@@ -40,7 +40,6 @@ import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/content_uri_helper.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -229,20 +228,19 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
   if (appStart) {
     if (defaultTargetPlatform == TargetPlatform.macOS) {
-      // handle dropped files
+      // handle dropped files and strings via unified pipeline
       pendingFilesStream.listen((files) async {
-        await ref.global.dispatchAsync(
-          _HandleAppStartArgumentsAction(
-            args: files,
-          ),
-        );
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(AddSelectionInputAction(files));
+        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
       });
 
       // handle dropped strings
-      pendingStringsStream.listen((pendingStrings) {
-        for (final string in pendingStrings) {
-          ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: string));
-        }
+      pendingStringsStream.listen((pendingStrings) async {
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(AddSelectionInputAction(pendingStrings));
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
       });
 
@@ -312,14 +310,12 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
     if (message != null && message.trim().isNotEmpty) {
       ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: message));
     }
-    await ref
-        .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
-            files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
-            converter: CrossFileConverters.convertSharedAttachment,
-          ),
-        );
+    final attachments = payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[];
+    if (attachments.isNotEmpty) {
+      await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(AddSelectionInputAction(attachments.map((a) => a.path).toList()));
+    }
 
     ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
   }

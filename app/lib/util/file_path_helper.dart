@@ -1,7 +1,86 @@
+import 'dart:io';
+
 import 'package:common/model/file_type.dart';
+import 'package:path/path.dart' as p;
 
 /// Matches myFile (123) -> "myFile", " (123)"
 final _fileNumberRegex = RegExp(r'^(.*)(?:(\s\(\d+\)))$');
+
+Future<String> normalizePath(String path) async {
+  String normalized = path.trim();
+
+  if (normalized.isEmpty) {
+    return '';
+  }
+
+  if (normalized.startsWith('"') && normalized.endsWith('"')) {
+    normalized = normalized.substring(1, normalized.length - 1);
+  } else if (normalized.startsWith("'") && normalized.endsWith("'")) {
+    normalized = normalized.substring(1, normalized.length - 1);
+  }
+
+  if (normalized.startsWith('file://')) {
+    normalized = normalized.substring(7);
+    if (Platform.isWindows && normalized.startsWith('/')) {
+      normalized = normalized.substring(1);
+    }
+  }
+
+  try {
+    normalized = Uri.decodeComponent(normalized);
+  } catch (_) {}
+
+  normalized = normalized.replaceAll('\\', '/');
+
+  try {
+    final file = File(normalized);
+    if (await file.exists()) {
+      final canonical = await file.resolveSymbolicLinks();
+      normalized = canonical.replaceAll('\\', '/');
+    } else {
+      final dir = Directory(normalized);
+      if (await dir.exists()) {
+        final canonical = await dir.resolveSymbolicLinks();
+        normalized = canonical.replaceAll('\\', '/');
+      }
+    }
+  } catch (_) {}
+
+  try {
+    normalized = p.canonicalize(normalized).replaceAll('\\', '/');
+  } catch (_) {}
+
+  return normalized;
+}
+
+String normalizePathSync(String path) {
+  String normalized = path.trim();
+
+  if (normalized.isEmpty) {
+    return '';
+  }
+
+  if (normalized.startsWith('"') && normalized.endsWith('"')) {
+    normalized = normalized.substring(1, normalized.length - 1);
+  } else if (normalized.startsWith("'") && normalized.endsWith("'")) {
+    normalized = normalized.substring(1, normalized.length - 1);
+  }
+
+  if (normalized.startsWith('file://')) {
+    normalized = normalized.substring(7);
+    if (Platform.isWindows && normalized.startsWith('/')) {
+      normalized = normalized.substring(1);
+    }
+  }
+
+  try {
+    normalized = Uri.decodeComponent(normalized);
+  } catch (_) {}
+
+  normalized = normalized.replaceAll('\\', '/');
+
+  return normalized;
+}
 
 extension FilePathStringExt on String {
   String get extension {

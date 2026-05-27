@@ -42,17 +42,17 @@ class ReceiveOptionsPage extends StatelessWidget {
               Text(t.receiveOptionsPage.destination, style: Theme.of(context).textTheme.titleLarge),
               if (checkPlatformWithFileSystem())
                 Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: CustomIconButton(
-                      onPressed: () async {
-                        final directory = await pickDirectoryPath();
-                        if (directory != null) {
-                          ref.notifier(serverProvider).setSessionDestinationDir(directory);
-                        }
-                      },
-                      child: const Icon(Icons.edit),
-                    ),
+                  padding: const EdgeInsets.only(left: 10),
+                  child: CustomIconButton(
+                    onPressed: () async {
+                      final directory = await pickDirectoryPath();
+                      if (directory != null) {
+                        ref.notifier(serverProvider).setSessionDestinationDir(directory);
+                      }
+                    },
+                    child: const Icon(Icons.edit),
                   ),
+                ),
             ],
           ),
           const SizedBox(height: 5),

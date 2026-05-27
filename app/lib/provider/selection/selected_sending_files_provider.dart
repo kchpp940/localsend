@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:common/model/file_type.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/file_path_helper.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
@@ -16,11 +17,11 @@ import 'package:refena_flutter/refena_flutter.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:uuid/uuid.dart';
 
+export 'package:localsend_app/util/file_path_helper.dart' show normalizePath, normalizePathSync;
+
 final _logger = Logger('SelectedSendingFiles');
 const _uuid = Uuid();
 
-/// Manages files selected for sending.
-/// Will stay alive even after a session has been completed to send the same files to another device.
 final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier, List<CrossFile>>((ref) {
   return SelectedSendingFilesNotifier();
 });
@@ -30,7 +31,158 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
   List<CrossFile> init() => [];
 }
 
-/// Adds a message.
+bool get _isCaseInsensitiveFileSystem {
+  return Platform.isWindows || Platform.isMacOS;
+}
+
+String? _getDedupeKey(CrossFile file) {
+  final path = file.path;
+  if (path == null) {
+    return null;
+  }
+  final normalized = normalizePathSync(path);
+  if (_isCaseInsensitiveFileSystem) {
+    return normalized.toLowerCase();
+  }
+  return normalized;
+}
+
+List<CrossFile> _deduplicateFiles({
+  required List<CrossFile> existingFiles,
+  required List<CrossFile> newFiles,
+}) {
+  final uniqueFiles = <CrossFile>[];
+  final seenKeys = <String?>{};
+
+  for (final file in existingFiles) {
+    seenKeys.add(_getDedupeKey(file));
+  }
+
+  for (final file in newFiles) {
+    final key = _getDedupeKey(file);
+    final isDuplicate = key != null && seenKeys.contains(key);
+    if (!isDuplicate) {
+      uniqueFiles.add(file);
+      if (key != null) {
+        seenKeys.add(key);
+      }
+    }
+  }
+
+  return uniqueFiles;
+}
+
+class _AddCrossFilesInternalAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+  final List<CrossFile> files;
+
+  _AddCrossFilesInternalAction(this.files);
+
+  @override
+  List<CrossFile> reduce() {
+    final uniqueFiles = _deduplicateFiles(
+      existingFiles: state,
+      newFiles: files,
+    );
+
+    if (uniqueFiles.isEmpty) {
+      return state;
+    }
+
+    return List.unmodifiable([
+      ...state,
+      ...uniqueFiles,
+    ]);
+  }
+}
+
+Future<List<CrossFile>> _processFileSystemPaths({
+  required List<Object> paths,
+  required SendIgnore sendIgnore,
+}) async {
+  final results = <CrossFile>[];
+  final seenDedupeKeys = <String>{};
+
+  for (final entry in paths) {
+    String? path;
+    XFile? xFile;
+
+    if (entry is String) {
+      path = entry;
+    } else if (entry is XFile) {
+      xFile = entry;
+      path = entry.path;
+    } else {
+      continue;
+    }
+
+    if (path == null) {
+      continue;
+    }
+
+    final normalizedPath = await normalizePath(path);
+    final dedupeKey = _getInputDedupeKey(normalizedPath);
+
+    if (seenDedupeKeys.contains(dedupeKey)) {
+      continue;
+    }
+
+    final file = File(normalizedPath);
+    final directory = Directory(normalizedPath);
+
+    if (await directory.exists()) {
+      seenDedupeKeys.add(dedupeKey);
+      _logger.info('Reading files in directory: $normalizedPath');
+      final directoryName = p.basename(normalizedPath);
+      await for (final entity in directory.list(recursive: true)) {
+        if (entity is File) {
+          final entityNormalized = await normalizePath(entity.path);
+          final entityDedupeKey = _getInputDedupeKey(entityNormalized);
+          if (seenDedupeKeys.contains(entityDedupeKey)) {
+            continue;
+          }
+          seenDedupeKeys.add(entityDedupeKey);
+
+          final innerRelative = p.relative(entity.path, from: normalizedPath).replaceAll('\\', '/');
+          final relative = '$directoryName/$innerRelative';
+
+          if (sendIgnore.isIgnoreFile(p.basename(entity.path))) {
+            sendIgnore.loadIgnoreContent(
+              parentPath: innerRelative.contains('/') ? p.dirname(innerRelative) : null,
+              ignoreContents: await entity.readAsLines(),
+            );
+            _logger.info('Loaded ignore file: $innerRelative');
+            continue;
+          } else if (sendIgnore.isIgnored(innerRelative)) {
+            _logger.info('Ignored: $innerRelative');
+            continue;
+          }
+
+          _logger.info('Add file $relative');
+          results.add(CrossFile(
+            name: relative,
+            fileType: relative.guessFileType(),
+            size: entity.lengthSync(),
+            thumbnail: null,
+            asset: null,
+            path: entity.path,
+            bytes: null,
+            lastModified: entity.lastModifiedSync().toUtc(),
+            lastAccessed: entity.lastAccessedSync().toUtc(),
+          ));
+        }
+      }
+    } else if (await file.exists()) {
+      seenDedupeKeys.add(dedupeKey);
+      final crossFile = xFile != null
+          ? await CrossFileConverters.convertXFile(xFile)
+          : await CrossFileConverters.convertFile(file);
+      results.add(crossFile);
+    }
+  }
+
+  return results;
+}
+
 class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String message;
   final int? index;
@@ -63,7 +215,6 @@ class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cr
   }
 }
 
-/// Updates a message.
 class UpdateMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String message;
   final int index;
@@ -81,9 +232,121 @@ class UpdateMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List
   }
 }
 
-/// Adds a binary file to the list.
-/// During the sending process, the file will be read from the memory.
-class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+String _getInputDedupeKey(String normalizedPath) {
+  if (_isCaseInsensitiveFileSystem) {
+    return normalizedPath.toLowerCase();
+  }
+  return normalizedPath;
+}
+
+class AddSelectionInputAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+  final List<Object> inputs;
+
+  AddSelectionInputAction(this.inputs);
+
+  @override
+  Future<List<CrossFile>> reduce() async {
+    final sendIgnore = SendIgnore();
+    final allFiles = <CrossFile>[];
+
+    final pathInputs = <Object>[];
+    final directCrossFiles = <CrossFile>[];
+    final textMessages = <String>[];
+    final seenDedupeKeys = <String>{};
+
+    for (final input in inputs) {
+      if (input is XFile) {
+        final normalizedPath = normalizePathSync(input.path);
+        final dedupeKey = _getInputDedupeKey(normalizedPath);
+        if (!seenDedupeKeys.contains(dedupeKey)) {
+          seenDedupeKeys.add(dedupeKey);
+          pathInputs.add(input);
+        }
+      } else if (input is CrossFile) {
+        directCrossFiles.add(input);
+      } else if (input is String) {
+        final normalized = await normalizePath(input);
+        if (normalized.isEmpty) {
+          continue;
+        }
+        final dedupeKey = _getInputDedupeKey(normalized);
+        if (seenDedupeKeys.contains(dedupeKey)) {
+          continue;
+        }
+        final file = File(normalized);
+        final directory = Directory(normalized);
+        if (await file.exists() || await directory.exists()) {
+          seenDedupeKeys.add(dedupeKey);
+          pathInputs.add(normalized);
+        } else {
+          textMessages.add(input.trim());
+        }
+      }
+    }
+
+    if (pathInputs.isNotEmpty) {
+      allFiles.addAll(await _processFileSystemPaths(
+        paths: pathInputs,
+        sendIgnore: sendIgnore,
+      ));
+    }
+
+    allFiles.addAll(directCrossFiles);
+
+    for (final message in textMessages) {
+      dispatch(AddMessageAction(message: message));
+    }
+
+    if (allFiles.isNotEmpty) {
+      return await dispatchAsync(_AddCrossFilesInternalAction(allFiles));
+    }
+
+    return state;
+  }
+}
+
+class AddPathsAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+  final List<Object> paths;
+
+  AddPathsAction(this.paths);
+
+  @override
+  Future<List<CrossFile>> reduce() async {
+    return await dispatchAsync(AddSelectionInputAction(paths));
+  }
+}
+
+class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+  final Iterable<T> files;
+  final Future<CrossFile> Function(T) converter;
+
+  AddFilesAction({
+    required this.files,
+    required this.converter,
+  });
+
+  @override
+  Future<List<CrossFile>> reduce() async {
+    final inputs = <Object>[];
+
+    for (final file in files) {
+      if (file is String) {
+        inputs.add(file);
+      } else if (file is XFile) {
+        inputs.add(file);
+      } else if (file is File) {
+        inputs.add(file.path);
+      } else {
+        final crossFile = await converter(file);
+        inputs.add(crossFile);
+      }
+    }
+
+    return await dispatchAsync(AddSelectionInputAction(inputs));
+  }
+}
+
+class AddBinaryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final Uint8List bytes;
   final FileType fileType;
   final String fileName;
@@ -95,7 +358,7 @@ class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cro
   });
 
   @override
-  List<CrossFile> reduce() {
+  Future<List<CrossFile>> reduce() async {
     final file = CrossFile(
       name: fileName,
       fileType: fileType,
@@ -108,44 +371,10 @@ class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cro
       lastAccessed: null,
     );
 
-    return List.unmodifiable([
-      ...state,
-      file,
-    ]);
+    return await dispatchAsync(AddSelectionInputAction([file]));
   }
 }
 
-/// Adds one or more files to the list.
-class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
-  final Iterable<T> files;
-  final Future<CrossFile> Function(T) converter;
-
-  AddFilesAction({
-    required this.files,
-    required this.converter,
-  });
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    final newFiles = <CrossFile>[];
-    for (final file in files) {
-      // we do it sequential because there are bugs
-      //  https://github.com/fluttercandies/flutter_photo_manager/issues/589
-
-      final crossFile = await converter(file);
-      final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
-      if (!isAlreadySelect) {
-        newFiles.add(crossFile);
-      }
-    }
-    return List.unmodifiable([
-      ...state,
-      ...newFiles,
-    ]);
-  }
-}
-
-/// Adds files inside the directory recursively.
 class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String directoryPath;
 
@@ -153,55 +382,10 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
 
   @override
   Future<List<CrossFile>> reduce() async {
-    _logger.info('Reading files in $directoryPath');
-    final newFiles = <CrossFile>[];
-    final directoryName = p.basename(directoryPath);
-    final sendIgnore = SendIgnore();
-    await for (final entity in Directory(directoryPath).list(recursive: true)) {
-      if (entity is File) {
-        final innerRelative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
-        final relative = '$directoryName/$innerRelative';
-        if (sendIgnore.isIgnoreFile(p.basename(entity.path))) {
-          sendIgnore.loadIgnoreContent(
-            parentPath: innerRelative.contains('/') ? p.dirname(innerRelative) : null,
-            ignoreContents: await entity.readAsLines(),
-          );
-          _logger.info('Loaded ignore file: $innerRelative');
-          continue;
-        } else if (sendIgnore.isIgnored(innerRelative)) {
-          _logger.info('Ignored: $innerRelative');
-          continue;
-        }
-
-        _logger.info('Add file $relative');
-
-        final file = CrossFile(
-          name: relative,
-          fileType: relative.guessFileType(),
-          size: entity.lengthSync(),
-          thumbnail: null,
-          asset: null,
-          path: entity.path,
-          bytes: null,
-          lastModified: entity.lastModifiedSync().toUtc(),
-          lastAccessed: entity.lastAccessedSync().toUtc(),
-        );
-
-        final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: file));
-        if (!isAlreadySelect) {
-          newFiles.add(file);
-        }
-      }
-    }
-
-    return List.unmodifiable([
-      ...state,
-      ...newFiles,
-    ]);
+    return await dispatchAsync(AddSelectionInputAction([directoryPath]));
   }
 }
 
-/// A special [AddDirectoryAction] specifically for Android.
 class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final android_channel.PickDirectoryResult result;
 
@@ -236,7 +420,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
       }
       _logger.info('Add file $relative (${file.uri})');
 
-      final crossFile = CrossFile(
+      newFiles.add(CrossFile(
         name: relative,
         fileType: file.name.guessFileType(),
         size: file.size,
@@ -246,22 +430,13 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         bytes: null,
         lastModified: DateTime.fromMillisecondsSinceEpoch(file.lastModified, isUtc: true),
         lastAccessed: null,
-      );
-
-      final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
-      if (!isAlreadySelect) {
-        newFiles.add(crossFile);
-      }
+      ));
     }
 
-    return List.unmodifiable([
-      ...state,
-      ...newFiles,
-    ]);
+    return await dispatchAsync(AddSelectionInputAction(newFiles));
   }
 }
 
-/// Removes a file at the given [index].
 class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
   final int index;
 
@@ -275,13 +450,11 @@ class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier,
   @override
   void after() {
     if (state.isEmpty) {
-      global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
+      global.dispatchAsync(ClearCacheAction());
     }
   }
 }
 
-/// Loads the selection from the arguments of the app start.
-/// Returns `true` if files were added.
 class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, bool> {
   final List<String> args;
 
@@ -292,6 +465,8 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
     bool filesAdded = false;
     bool nextShare = false;
     bool nextText = false;
+    final rawPaths = <String>[];
+
     for (final arg in args) {
       if (arg == '--share') {
         nextShare = true;
@@ -309,12 +484,10 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
         if (message != null && message.trim().isNotEmpty) {
           dispatch(AddMessageAction(message: message));
         }
-        await dispatchAsync(
-          AddFilesAction(
-            files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
-            converter: CrossFileConverters.convertSharedAttachment,
-          ),
-        );
+        final attachments = payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[];
+        for (final attachment in attachments) {
+          rawPaths.add(attachment.path);
+        }
         filesAdded = true;
         continue;
       }
@@ -330,28 +503,18 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
         continue;
       }
 
-      final file = File(arg);
-      final directory = Directory(arg);
+      rawPaths.add(arg);
+      filesAdded = true;
+    }
 
-      if (file.existsSync()) {
-        await dispatchAsync(
-          AddFilesAction(
-            files: [file],
-            converter: CrossFileConverters.convertFile,
-          ),
-        );
-        filesAdded = true;
-      } else if (directory.existsSync()) {
-        await dispatchAsync(AddDirectoryAction(arg));
-        filesAdded = true;
-      }
+    if (rawPaths.isNotEmpty) {
+      await dispatchAsync(AddSelectionInputAction(rawPaths));
     }
 
     return (state, filesAdded);
   }
 }
 
-/// Removes all files from the list.
 class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
   @override
   List<CrossFile> reduce() {
@@ -360,6 +523,6 @@ class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, Lis
 
   @override
   void after() {
-    global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
+    global.dispatchAsync(ClearCacheAction());
   }
 }
