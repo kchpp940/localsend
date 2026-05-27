@@ -29,7 +29,7 @@ import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/purchase_provider.dart';
 
 // [FOSS_REMOVE_END]
-import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
@@ -43,7 +43,6 @@ import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
-import 'package:localsend_app/util/native/notification_helper.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/util/rhttp.dart';
@@ -118,13 +117,6 @@ Future<RefenaContainer> preInit(List<String> args) async {
       await initTray();
     } catch (e) {
       _logger.warning('Initializing tray failed: $e');
-    }
-
-    // initialize system notifications AFTER i18n has been initialized
-    try {
-      await initNotifications();
-    } catch (e) {
-      _logger.warning('Initializing notifications failed: $e');
     }
 
     // initialize size and position
@@ -249,7 +241,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       // handle dropped strings
       pendingStringsStream.listen((pendingStrings) {
         for (final string in pendingStrings) {
-          ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: string));
+          ref.redux(selectionPreviewPlanProvider).dispatch(AddMessagePreviewAction(message: string));
         }
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
       });
@@ -318,12 +310,12 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
   Future<void> reduce() async {
     final message = payload.content;
     if (message != null && message.trim().isNotEmpty) {
-      ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: message));
+      ref.redux(selectionPreviewPlanProvider).dispatch(AddMessagePreviewAction(message: message));
     }
     await ref
-        .redux(selectedSendingFilesProvider)
+        .redux(selectionPreviewPlanProvider)
         .dispatchAsync(
-          AddFilesAction(
+          AddFilesPreviewAction(
             files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
             converter: CrossFileConverters.convertSharedAttachment,
           ),
@@ -342,7 +334,7 @@ class _HandleAppStartArgumentsAction extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
-    final filesAdded = await ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
+    final filesAdded = await ref.redux(selectionPreviewPlanProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsPreviewAction(args));
     if (filesAdded) {
       ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
     }

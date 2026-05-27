@@ -59,7 +59,14 @@
     "selection": {
       "title": "Selection",
       "files": "Files: {files}",
-      "size": "Size: {size}"
+      "size": "Size: {size}",
+      "byType": "By type",
+      "directories": "Directories",
+      "ignored": "Ignored files",
+      "showAll": "Show all",
+      "expandFolders": "Expand folders",
+      "hideIgnored": "Hide ignored",
+      "viewDetails": "View details"
     },
     "picker": {
       "file": "File",
@@ -201,7 +208,18 @@
     "apps": "{n} Apps"
   },
   "selectedFilesPage": {
-    "deleteAll": "Delete all"
+    "deleteAll": "Delete all",
+    "groupByType": "Group by type",
+    "groupByFolder": "Group by folder",
+    "flatList": "Flat list",
+    "ignoredCount": "{n} file(s) ignored by send-ignore rules",
+    "showIgnored": "Show ignored files",
+    "hideIgnored": "Hide ignored files",
+    "matchedRule": "Matched rule: {rule}",
+    "emptyFolder": "Empty folder",
+    "subFolders": "{n} subfolder(s)",
+    "filesInFolder": "{n} file(s)",
+    "totalInFolder": "Total: {size}"
   },
   "receivePage": {
     "subTitle": {
@@ -490,17 +508,6 @@
     "open": "@:general.open",
     "close": "Quit LocalSend",
     "closeWindows": "Exit"
-  },
-  "notification": {
-    "@info": "System notifications shown on desktop (Windows / macOS / Linux) when a new file or message request arrives while the app is not focused.",
-    "incomingFilesTitle": "Incoming files",
-    "incomingFilesBody": {
-      "one": "{sender} wants to send you a file",
-      "other": "{sender} wants to send you {n} files"
-    },
-    "incomingMessageTitle": "{sender} sent a message",
-    "later": "Later",
-    "open": "Open LocalSend"
   },
   "web": {
     "waiting": "@:sendPage.waiting",

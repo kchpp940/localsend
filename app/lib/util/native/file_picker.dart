@@ -11,7 +11,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/apk_picker_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
-import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
 import 'package:localsend_app/util/determine_image_type.dart';
 import 'package:localsend_app/util/file_path_helper.dart';
 import 'package:localsend_app/util/image_converter.dart';
@@ -157,9 +157,9 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
         await ref
-            .redux(selectedSendingFilesProvider)
+            .redux(selectionPreviewPlanProvider)
             .dispatchAsync(
-              AddFilesAction(
+              AddFilesPreviewAction(
                 files: result,
                 converter: CrossFileConverters.convertFileInfo,
               ),
@@ -168,9 +168,9 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     } else {
       final result = await openFiles();
       await ref
-          .redux(selectedSendingFilesProvider)
+          .redux(selectionPreviewPlanProvider)
           .dispatchAsync(
-            AddFilesAction(
+            AddFilesPreviewAction(
               files: result,
               converter: CrossFileConverters.convertXFile,
             ),
@@ -217,12 +217,12 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+        await ref.redux(selectionPreviewPlanProvider).dispatchAsync(AddAndroidDirectoryPreviewAction(result));
       }
     } else {
       final directoryPath = await pickDirectoryPath();
       if (directoryPath != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
+        await ref.redux(selectionPreviewPlanProvider).dispatchAsync(AddDirectoryPreviewAction(directoryPath));
       }
     }
   } catch (e) {
@@ -271,9 +271,9 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
 
   if (result != null) {
     await ref
-        .redux(selectedSendingFilesProvider)
+        .redux(selectionPreviewPlanProvider)
         .dispatchAsync(
-          AddFilesAction(
+          AddFilesPreviewAction(
             files: result,
             converter: CrossFileConverters.convertAssetEntity,
           ),
@@ -284,14 +284,14 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
 Future<void> _pickText(BuildContext context, Ref ref) async {
   final result = await showDialog<String>(context: context, builder: (_) => const MessageInputDialog());
   if (result != null) {
-    ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: result));
+    ref.redux(selectionPreviewPlanProvider).dispatch(AddMessagePreviewAction(message: result));
   }
 }
 
 Future<void> _pickClipboard(BuildContext context, Ref ref) async {
   final data = await Clipboard.getData(Clipboard.kTextPlain);
   if (data?.text != null) {
-    ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: data!.text!));
+    ref.redux(selectionPreviewPlanProvider).dispatch(AddMessagePreviewAction(message: data!.text!));
     return;
   }
 
@@ -316,9 +316,9 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
     final fileName =
         'clipboard_${now.year}-${now.month.twoDigitString}-${now.day.twoDigitString}_${now.hour.twoDigitString}-${now.minute.twoDigitString}.$imageType';
     ref
-        .redux(selectedSendingFilesProvider)
+        .redux(selectionPreviewPlanProvider)
         .dispatch(
-          AddBinaryAction(
+          AddBinaryPreviewAction(
             bytes: currImage,
             fileType: FileType.image,
             fileName: fileName,
@@ -330,9 +330,9 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
   final List<String> files = await Pasteboard.files();
   if (files.isNotEmpty) {
     await ref
-        .redux(selectedSendingFilesProvider)
+        .redux(selectionPreviewPlanProvider)
         .dispatchAsync(
-          AddFilesAction(
+          AddFilesPreviewAction(
             files: files.map((e) => XFile(e)).toList(),
             converter: (file) async {
               if (!file.path.startsWith('content://')) {

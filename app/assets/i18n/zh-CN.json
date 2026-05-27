@@ -59,7 +59,14 @@
     "selection": {
       "title": "选择",
       "files": "文件：{files}",
-      "size": "大小：{size}"
+      "size": "大小：{size}",
+      "byType": "按类型",
+      "directories": "目录",
+      "ignored": "已忽略的文件",
+      "showAll": "显示全部",
+      "expandFolders": "展开文件夹",
+      "hideIgnored": "隐藏已忽略",
+      "viewDetails": "查看详情"
     },
     "picker": {
       "file": "文件",
@@ -194,7 +201,18 @@
     "apps": "{n} 个应用"
   },
   "selectedFilesPage": {
-    "deleteAll": "全部删除"
+    "deleteAll": "全部删除",
+    "groupByType": "按类型分组",
+    "groupByFolder": "按文件夹分组",
+    "flatList": "扁平列表",
+    "ignoredCount": "{n} 个文件被 send-ignore 规则过滤",
+    "showIgnored": "显示已忽略文件",
+    "hideIgnored": "隐藏已忽略文件",
+    "matchedRule": "匹配规则：{rule}",
+    "emptyFolder": "空文件夹",
+    "subFolders": "{n} 个子文件夹",
+    "filesInFolder": "{n} 个文件",
+    "totalInFolder": "合计：{size}"
   },
   "receivePage": {
     "subTitle": {
@@ -482,17 +500,6 @@
     "open": "@:general.open",
     "close": "退出 LocalSend",
     "closeWindows": "退出"
-  },
-  "notification": {
-    "@info": "System notifications shown on desktop (Windows / macOS / Linux) when a new file or message request arrives while the app is not focused.",
-    "incomingFilesTitle": "收到文件",
-    "incomingFilesBody": {
-      "one": "{sender} 想给你发送 1 个文件",
-      "other": "{sender} 想给你发送 {n} 个文件"
-    },
-    "incomingMessageTitle": "{sender} 发来了消息",
-    "later": "稍后处理",
-    "open": "打开 LocalSend"
   },
   "web": {
     "waiting": "@:sendPage.waiting",

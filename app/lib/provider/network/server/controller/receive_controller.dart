@@ -20,7 +20,6 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
-import 'package:localsend_app/model/state/server/receive_request.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
@@ -30,7 +29,6 @@ import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
-import 'package:localsend_app/provider/network/receive_request_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/controller/common.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
@@ -38,7 +36,7 @@ import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
-import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_saver.dart';
@@ -300,71 +298,43 @@ class ReceiveController {
             );
       }
 
-      // Register a unified ReceiveRequest that both the notification and the
-      // receive page will operate on. The callbacks feed the existing
-      // streamController so the rest of the HTTP response flow is unchanged.
-      final session = server.getState().session!;
-      final receiveRequest = ReceiveRequest(
-        requestId: sessionId,
-        source: ReceiveRequestSource.http,
-        sender: session.sender,
-        senderAlias: session.senderAlias,
-        files: session.files.values.map((f) => f.file).toList(),
-        message: message,
-        onAccept: (selection) async {
-          acceptFileRequest(selection);
-        },
-        onDecline: () async {
-          declineFileRequest();
-        },
-        onClose: () async {
-          closeSession();
-        },
-      );
-      server.ref.notifier(receiveRequestProvider).registerRequest(receiveRequest);
-
       final receiveProvider = ViewProvider((ref) {
-        final request = ref.watch(receiveRequestProvider);
-        final serverSession = ref.watch(serverProvider.select((state) => state?.session));
+        final session = ref.watch(serverProvider.select((state) => state?.session));
         return ReceivePageVm(
-          status: serverSession?.status,
-          sender: request?.sender ?? Device.empty,
+          status: session?.status,
+          sender: session?.sender ?? Device.empty,
           showSenderInfo: true,
-          files: request?.files ?? [],
-          message: request?.message,
+          files: session?.files.values.map((f) => f.file).toList() ?? [],
+          message: message,
           onAccept: () async {
-            final currentRequest = ref.read(receiveRequestProvider);
-            if (currentRequest == null) {
+            if (message != null) {
+              // accept nothing
+              ref.notifier(serverProvider).acceptFileRequest({});
               return;
             }
 
-            if (message != null) {
-              // accept nothing (message-only transfer)
-              await ref.notifier(receiveRequestProvider).acceptRequest({});
+            final sessionId = ref.read(serverProvider)?.session?.sessionId;
+            if (sessionId == null) {
               return;
             }
 
             final selectedFiles = ref.read(selectedReceivingFilesProvider);
-            await ref.notifier(receiveRequestProvider).acceptRequest(selectedFiles);
+            ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
 
-            final currentSessionId = ref.read(serverProvider)?.session?.sessionId;
-            if (currentSessionId != null) {
-              await Routerino.context.pushAndRemoveUntilImmediately(
-                removeUntil: ReceivePage,
-                builder: () => ProgressPage(
-                  showAppBar: false,
-                  closeSessionOnClose: true,
-                  sessionId: currentSessionId,
-                ),
-              );
-            }
+            await Routerino.context.pushAndRemoveUntilImmediately(
+              removeUntil: ReceivePage,
+              builder: () => ProgressPage(
+                showAppBar: false,
+                closeSessionOnClose: true,
+                sessionId: sessionId,
+              ),
+            );
           },
-          onDecline: () async {
-            await ref.notifier(receiveRequestProvider).declineRequest();
+          onDecline: () {
+            ref.notifier(serverProvider).declineFileRequest();
           },
-          onClose: () async {
-            final currentRequest = ref.read(receiveRequestProvider);
-            await currentRequest?.onClose?.call();
+          onClose: () {
+            ref.notifier(serverProvider).closeSession();
           },
         );
       });
@@ -764,7 +734,7 @@ class ReceiveController {
 
         final Map<String, dynamic> jsonBody = jsonDecode(body);
         final List<String> args = (jsonBody['args'] as List?)?.cast<String>() ?? <String>[];
-        final filesAdded = await server.ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
+        final filesAdded = await server.ref.redux(selectionPreviewPlanProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsPreviewAction(args));
         if (filesAdded) {
           server.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
         }
@@ -784,9 +754,6 @@ class ReceiveController {
 
     controller.add(fileNameMap);
     controller.close(); // ignore: discarded_futures
-
-    // Request state is already cleared by receiveRequestProvider when
-    // acceptRequest() was called. The notification is dismissed there too.
   }
 
   void declineFileRequest() {
@@ -866,8 +833,6 @@ class ReceiveController {
       ),
     );
     server.ref.notifier(progressProvider).removeSession(sessionId);
-    // Also clear the unified receive request if it matches this session.
-    server.ref.notifier(receiveRequestProvider).clearRequest();
   }
 }
 

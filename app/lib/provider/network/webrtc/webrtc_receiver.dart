@@ -3,13 +3,10 @@ import 'package:common/model/session_status.dart';
 import 'package:common/model/stored_security_context.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
-import 'package:localsend_app/model/state/server/receive_request.dart';
+import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
-import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_page.dart';
-import 'package:localsend_app/provider/network/receive_request_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
-import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/rust/api/model.dart';
 import 'package:localsend_app/rust/api/webrtc.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -23,14 +20,14 @@ class WebRTCReceiveState with WebRTCReceiveStateMappable {
   final WsServerSdpMessage offer;
   final RTCStatus? status;
   final RtcReceiveController? controller;
-  final List<dart_model.FileDto>? files;
+  final ReceiveSessionState? sessionState;
 
   const WebRTCReceiveState({
     required this.connection,
     required this.offer,
     required this.status,
     required this.controller,
-    required this.files,
+    required this.sessionState,
   });
 }
 
@@ -40,8 +37,6 @@ class WebRTCReceiveService extends ReduxNotifier<WebRTCReceiveState> {
   final LsSignalingConnection _connection;
   final WsServerSdpMessage _offer;
   final StoredSecurityContext _key;
-  final SettingsState _settings;
-  final List<FavoriteDevice> _favorites;
 
   WebRTCReceiveService({
     required String signalingServer,
@@ -51,13 +46,11 @@ class WebRTCReceiveService extends ReduxNotifier<WebRTCReceiveState> {
     required SettingsState settings,
     required List<FavoriteDevice> favorites,
     required StoredSecurityContext key,
-  })  : _signalingServer = signalingServer,
-        _stunServers = stunServers,
-        _connection = connection,
-        _offer = offer,
-        _settings = settings,
-        _favorites = favorites,
-        _key = key;
+  }) : _signalingServer = signalingServer,
+       _stunServers = stunServers,
+       _connection = connection,
+       _offer = offer,
+       _key = key;
 
   @override
   WebRTCReceiveState init() {
@@ -66,7 +59,7 @@ class WebRTCReceiveService extends ReduxNotifier<WebRTCReceiveState> {
       offer: _offer,
       status: null,
       controller: null,
-      files: null,
+      sessionState: null,
     );
   }
 }
@@ -92,11 +85,11 @@ class AcceptOfferAction extends AsyncReduxAction<WebRTCReceiveService, WebRTCRec
   @override
   void after() {
     // ignore: discarded_futures
-    dispatchAsync(_WaitForFilesAction());
+    dispatchAsync(_AcceptOfferAction());
   }
 }
 
-class _WaitForFilesAction extends AsyncReduxAction<WebRTCReceiveService, WebRTCReceiveState> {
+class _AcceptOfferAction extends AsyncReduxAction<WebRTCReceiveService, WebRTCReceiveState> {
   @override
   Future<WebRTCReceiveState> reduce() async {
     final controller = state.controller;
@@ -106,68 +99,10 @@ class _WaitForFilesAction extends AsyncReduxAction<WebRTCReceiveService, WebRTCR
 
     final files = await controller.listenFiles();
     final convertedFiles = files.map((e) => e.toFileDto()).toList();
+    dispatch(_InitSessionState(convertedFiles));
 
-    return state.copyWith(
-      files: convertedFiles,
-    );
-  }
-
-  @override
-  void after() {
-    if (state.files == null) {
-      return;
-    }
-
-    final files = state.files!;
-    final sender = state.offer.peer.toDevice(notifier._signalingServer);
-    final message = files.length == 1 && files[0].fileType.startsWith('text/') ? files[0].preview : null;
-
-    // Create a unified ReceiveRequest for this WebRTC transfer.
-    // The requestId is the WebRTC session id.
-    final receiveRequest = ReceiveRequest(
-      requestId: state.offer.sessionId,
-      source: ReceiveRequestSource.webrtc,
-      sender: sender,
-      senderAlias: sender.alias,
-      files: files,
-      message: message,
-      onAccept: (selection) async {
-        // TODO: Implement WebRTC accept flow
-        // This should trigger the file reception through the WebRTC controller.
-        // For now, just log and clear.
-        print('WebRTC accept with selection: $selection');
-        // ignore: discarded_futures
-        state.controller?.acceptFiles(
-          fileIds: selection.keys.toList(),
-        );
-
-        // Close the receive page and open the progress page
-        if (Routerino.context.mounted) {
-          await Routerino.context.pushAndRemoveUntilImmediately(
-            removeUntil: ReceivePage,
-            builder: () => ProgressPage(
-              showAppBar: false,
-              closeSessionOnClose: true,
-              sessionId: state.offer.sessionId,
-            ),
-          );
-        }
-      },
-      onDecline: () async {
-        // TODO: Implement WebRTC decline flow
-        print('WebRTC decline');
-        await state.controller?.close();
-      },
-      onClose: () async {
-        await state.controller?.close();
-      },
-    );
-
-    // Register the request so both the notification and receive page use it
-    global.notifier(receiveRequestProvider).registerRequest(receiveRequest);
-
-    final receiveProvider = ViewProvider((ref) {
-      final request = ref.watch(receiveRequestProvider);
+    final vm = ViewProvider((ref) {
+      final state = ref.watch(notifier.provider as ReduxProvider<WebRTCReceiveService, WebRTCReceiveState>);
       return ReceivePageVm(
         status: switch (state.status) {
           null => SessionStatus.waiting,
@@ -180,37 +115,61 @@ class _WaitForFilesAction extends AsyncReduxAction<WebRTCReceiveService, WebRTCR
           RTCStatus_Finished() => SessionStatus.finished,
           RTCStatus_Error() => SessionStatus.finishedWithErrors,
         },
-        sender: request?.sender ?? sender,
+        sender: state.offer.peer.toDevice(notifier._signalingServer),
         showSenderInfo: true,
-        files: request?.files ?? files,
-        message: request?.message,
-        onAccept: () async {
-          final currentRequest = ref.read(receiveRequestProvider);
-          if (currentRequest == null) {
-            return;
-          }
-
-          if (message != null) {
-            // accept nothing (message-only transfer)
-            await ref.notifier(receiveRequestProvider).acceptRequest({});
-            return;
-          }
-
-          final selectedFiles = ref.read(selectedReceivingFilesProvider);
-          await ref.notifier(receiveRequestProvider).acceptRequest(selectedFiles);
-        },
-        onDecline: () async {
-          await ref.notifier(receiveRequestProvider).declineRequest();
-        },
-        onClose: () async {
-          final currentRequest = ref.read(receiveRequestProvider);
-          await currentRequest?.onClose?.call();
-        },
+        files: convertedFiles,
+        message: files.length == 1 && files[0].fileType.startsWith('text/') ? files[0].preview : null,
+        onAccept: () {},
+        onDecline: () {},
+        onClose: () {},
       );
     });
 
     // ignore: unawaited_futures, use_build_context_synchronously
-    Routerino.context.push(() => ReceivePage(receiveProvider));
+    Routerino.context.push(() => ReceivePage(vm));
+
+    return state.copyWith(
+      controller: controller,
+    );
+  }
+}
+
+class _InitSessionState extends ReduxAction<WebRTCReceiveService, WebRTCReceiveState> {
+  final List<dart_model.FileDto> files;
+
+  _InitSessionState(this.files);
+
+  @override
+  WebRTCReceiveState reduce() {
+    return state;
+    // TODO
+    // return state.copyWith(
+    //   sessionState: ReceiveSessionState(
+    //     sessionId: state.offer.sessionId,
+    //     status: SessionStatus.waiting,
+    //     sender: state.offer.peer.toDevice(notifier._signalingServer),
+    //     senderAlias: notifier._favorites.firstWhereOrNull((e) => e.fingerprint == notifier.info.fingerprint)?.alias ?? dto.info.alias,
+    //     files: {
+    //       for (final file in files)
+    //         file.id: ReceivingFile(
+    //           file: file,
+    //           status: FileStatus.queue,
+    //           token: null,
+    //           desiredName: null,
+    //           path: null,
+    //           savedToGallery: false,
+    //           errorMessage: null,
+    //         ),
+    //     },
+    //     startTime: null,
+    //     endTime: null,
+    //     destinationDirectory: destinationDir,
+    //     cacheDirectory: cacheDir,
+    //     saveToGallery: checkPlatformWithGallery() && settings.saveToGallery && dto.files.values.every((f) => !f.fileName.contains('/')),
+    //     createdDirectories: {},
+    //     responseHandler: streamController,
+    //   ),
+    // );
   }
 }
 
