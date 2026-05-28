@@ -14,7 +14,7 @@ import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
-import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
@@ -99,7 +99,7 @@ class SendTab extends StatelessWidget {
                               ),
                               const Spacer(),
                               CustomIconButton(
-                                onPressed: () => ref.redux(selectionPipelineProvider).dispatch(PipelineClearAction()),
+                                onPressed: () => ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction()),
                                 child: Icon(Icons.close, color: Theme.of(context).colorScheme.secondary),
                               ),
                               const SizedBox(width: 5),

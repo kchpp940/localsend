@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:common/model/file_type.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/ui/nav_bar_padding.dart';
@@ -20,7 +20,7 @@ class SelectedFilesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final selectedFiles = ref.watch(selectionPipelineProvider);
+    final selectedFiles = ref.watch(selectedSendingFilesProvider);
 
     return Scaffold(
       appBar: basicLocalSendAppbar(t.sendTab.selection.title),
@@ -47,7 +47,7 @@ class SelectedFilesPage extends StatelessWidget {
                   ),
                   FilledButton(
                     onPressed: () {
-                      ref.redux(selectionPipelineProvider).dispatch(PipelineClearAction());
+                      ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
                       context.popUntilRoot();
                     },
                     child: Text(t.selectedFilesPage.deleteAll),
@@ -111,7 +111,7 @@ class SelectedFilesPage extends StatelessWidget {
                                       builder: (_) => MessageInputDialog(initialText: message),
                                     );
                                     if (result != null) {
-                                      await ref.redux(selectionPipelineProvider).dispatchAsync(PipelineUpdateMessageAction(message: result, index: index));
+                                      ref.redux(selectedSendingFilesProvider).dispatch(UpdateMessageAction(message: result, index: index));
                                     }
                                   },
                                   child: const Icon(Icons.edit),
@@ -121,8 +121,8 @@ class SelectedFilesPage extends StatelessWidget {
                                   foregroundColor: Theme.of(context).colorScheme.onSurface,
                                 ),
                                 onPressed: () {
-                                  final currCount = ref.read(selectionPipelineProvider).length;
-                                  ref.redux(selectionPipelineProvider).dispatch(PipelineRemoveAction(index));
+                                  final currCount = ref.read(selectedSendingFilesProvider).length;
+                                  ref.redux(selectedSendingFilesProvider).dispatch(RemoveSelectedFileAction(index));
                                   if (currCount == 1) {
                                     context.popUntilRoot();
                                   }

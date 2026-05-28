@@ -13,7 +13,7 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/widget/dialogs/address_input_dialog.dart';
@@ -54,7 +54,7 @@ class SendTabVm {
 
 final sendTabVmProvider = ViewProvider((ref) {
   final sendMode = ref.watch(settingsProvider.select((s) => s.sendMode));
-  final selectedFiles = ref.watch(selectionPipelineProvider);
+  final selectedFiles = ref.watch(selectedSendingFilesProvider);
   final localIps = ref.watch(localIpProvider).localIps;
   final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices.values;
   final favoriteDevices = ref.watch(favoritesProvider);
@@ -66,7 +66,7 @@ final sendTabVmProvider = ViewProvider((ref) {
     nearbyDevices: nearbyDevices,
     favoriteDevices: favoriteDevices,
     onTapAddress: (context) async {
-      final files = ref.read(selectionPipelineProvider);
+      final files = ref.read(selectedSendingFilesProvider);
       if (files.isEmpty) {
         await context.pushBottomSheet(() => const NoFilesDialog());
         return;
@@ -91,7 +91,7 @@ final sendTabVmProvider = ViewProvider((ref) {
         builder: (_) => const FavoritesDialog(),
       );
       if (device != null && context.mounted) {
-        final files = ref.read(selectionPipelineProvider);
+        final files = ref.read(selectedSendingFilesProvider);
         if (files.isEmpty) {
           await context.pushBottomSheet(() => const NoFilesDialog());
           return;
@@ -108,7 +108,7 @@ final sendTabVmProvider = ViewProvider((ref) {
     },
     onTapSendMode: (context, mode) async {
       if (mode == SendMode.link) {
-        final files = ref.read(selectionPipelineProvider);
+        final files = ref.read(selectedSendingFilesProvider);
         if (files.isEmpty) {
           await context.pushBottomSheet(() => const NoFilesDialog());
           return;
@@ -172,7 +172,7 @@ final sendTabVmProvider = ViewProvider((ref) {
         }
       }
 
-      final files = ref.read(selectionPipelineProvider);
+      final files = ref.read(selectedSendingFilesProvider);
       if (files.isEmpty) {
         await context.pushBottomSheet(() => const NoFilesDialog());
         return;

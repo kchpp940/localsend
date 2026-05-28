@@ -8,8 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
+import 'package:localsend_app/model/state/server/receive_request_state.dart';
 import 'package:localsend_app/pages/receive_options_page.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
+import 'package:localsend_app/provider/network/server/controller/receive_request_controller.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
@@ -27,15 +29,10 @@ import 'package:url_launcher/url_launcher.dart';
 class ReceivePageVm {
   final SessionStatus? status;
   final Device sender;
-
-  /// Show hashtag and device model.
   final bool showSenderInfo;
   final List<FileDto> files;
   final String? message;
   final bool isLink;
-  final void Function() onAccept;
-  final void Function() onDecline;
-  final void Function() onClose;
 
   ReceivePageVm({
     required this.status,
@@ -43,16 +40,13 @@ class ReceivePageVm {
     required this.showSenderInfo,
     required this.files,
     required this.message,
-    required this.onAccept,
-    required this.onDecline,
-    required this.onClose,
   }) : isLink = message != null && !message.trim().contains(RegExp(r'\s')) && (Uri.tryParse(message.trim())?.isAbsolute ?? false);
 }
 
 class ReceivePage extends StatefulWidget {
-  final ViewProvider<ReceivePageVm> vm;
+  final ReduxProvider<ReceiveRequestController, ReceiveRequestState?> controllerProvider;
 
-  const ReceivePage(this.vm);
+  const ReceivePage(this.controllerProvider);
 
   @override
   State<ReceivePage> createState() => _ReceivePageState();
@@ -63,38 +57,47 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
 
   @override
   Widget build(BuildContext context) {
-    final vm = context.watch(
-      widget.vm,
+    final state = context.watch(
+      widget.controllerProvider,
       listener: (prev, next) {
-        if (prev.status != next.status) {
+        if (prev?.status != next?.status && next?.status != null) {
           // ignore: discarded_futures
-          TaskbarHelper.visualizeStatus(next.status);
+          TaskbarHelper.visualizeStatus(next!.status);
         }
       },
     );
 
-    if (vm.status == null && vm.message == null) {
+    if (state == null) {
       return const Scaffold(
         body: SizedBox(),
       );
     }
 
-    final senderFavoriteEntry = ref.watch(favoritesProvider.select((state) => state.findDevice(vm.sender)));
+    final vm = ReceivePageVm(
+      status: state.status,
+      sender: state.sender,
+      showSenderInfo: state.showSenderInfo,
+      files: state.files,
+      message: state.message,
+    );
+
+    final senderFavoriteEntry = ref.watch(favoritesProvider.select((s) => s.findDevice(vm.sender)));
 
     return ViewModelBuilder(
-      provider: (ref) => widget.vm,
-      onFirstFrame: (context, vm) {
+      provider: (ref) => widget.controllerProvider,
+      onFirstFrame: (context, _) {
         ref.notifier(selectedReceivingFilesProvider).setFiles(vm.files);
+        ref.redux(widget.controllerProvider).dispatch(InitializeReceiveRequestAction());
       },
       dispose: (ref) {
-        ref.dispose(widget.vm);
+        ref.dispose(widget.controllerProvider);
         unawaited(TaskbarHelper.clearProgressBar());
       },
-      builder: (context, vm) {
+      builder: (context, _) {
         return PopScope(
           onPopInvokedWithResult: (didPop, result) {
             if (didPop) {
-              vm.onDecline();
+              _dispatchDecline();
             }
           },
           canPop: true,
@@ -206,8 +209,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                 if (checkPlatformIsDesktop()) {
                                                   context.showSnackBar(t.general.copiedToClipboard);
                                                 }
-                                                vm.onAccept();
-                                                context.pop();
+                                                _dispatchAccept({});
                                               },
                                               child: Text(t.general.copy),
                                             ),
@@ -222,8 +224,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                   onPressed: () {
                                                     // ignore: discarded_futures
                                                     launchUrl(Uri.parse(vm.message!), mode: LaunchMode.externalApplication);
-                                                    vm.onAccept();
-                                                    context.pop();
+                                                    _dispatchAccept({});
                                                   },
                                                   child: Text(t.general.open),
                                                 ),
@@ -235,7 +236,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                 ],
                               ),
                             ),
-                            _Actions(vm),
+                            _Actions(vm, widget.controllerProvider),
                           ],
                         ),
                       );
@@ -249,12 +250,21 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
       },
     );
   }
+
+  void _dispatchAccept(Map<String, String> selectedFiles) {
+    ref.redux(widget.controllerProvider).dispatch(AcceptReceiveRequestAction(selectedFiles: selectedFiles));
+  }
+
+  void _dispatchDecline() {
+    ref.redux(widget.controllerProvider).dispatch(DeclineReceiveRequestAction());
+  }
 }
 
 class _Actions extends StatelessWidget {
   final ReceivePageVm vm;
+  final ReduxProvider<ReceiveRequestController, ReceiveRequestState?> controllerProvider;
 
-  const _Actions(this.vm);
+  const _Actions(this.vm, this.controllerProvider);
 
   @override
   Widget build(BuildContext context) {
@@ -268,8 +278,7 @@ class _Actions extends StatelessWidget {
             foregroundColor: Theme.of(context).colorScheme.onSurface,
           ),
           onPressed: () {
-            vm.onAccept();
-            context.pop();
+            context.ref.redux(controllerProvider).dispatch(AcceptReceiveRequestAction(selectedFiles: {}));
           },
           icon: const Icon(Icons.close),
           label: Text(t.general.close),
@@ -291,8 +300,7 @@ class _Actions extends StatelessWidget {
           Center(
             child: ElevatedButton.icon(
               onPressed: () {
-                vm.onClose();
-                context.pop();
+                context.ref.redux(controllerProvider).dispatch(CloseReceiveRequestAction());
               },
               icon: const Icon(Icons.check_circle),
               label: Text(t.general.close),
@@ -311,7 +319,7 @@ class _Actions extends StatelessWidget {
               foregroundColor: Theme.of(context).colorScheme.onSurface,
             ),
             onPressed: () async {
-              await context.push(() => ReceiveOptionsPage(vm));
+              await context.push(() => ReceiveOptionsPage(vm, controllerProvider));
             },
             icon: const Icon(Icons.settings),
             label: Text(t.receiveOptionsPage.title),
@@ -327,8 +335,7 @@ class _Actions extends StatelessWidget {
                 foregroundColor: colorMode == ColorMode.yaru ? Theme.of(context).colorScheme.onSurface : Theme.of(context).colorScheme.onError,
               ),
               onPressed: () {
-                vm.onDecline();
-                context.pop();
+                context.ref.redux(controllerProvider).dispatch(DeclineReceiveRequestAction());
               },
               icon: const Icon(Icons.close),
               label: Text(t.general.decline),
@@ -339,7 +346,11 @@ class _Actions extends StatelessWidget {
                 backgroundColor: Theme.of(context).colorScheme.primary,
                 foregroundColor: Theme.of(context).colorScheme.onPrimary,
               ),
-              onPressed: selectedFiles.isEmpty ? null : () => vm.onAccept(),
+              onPressed: selectedFiles.isEmpty
+                  ? null
+                  : () {
+                      context.ref.redux(controllerProvider).dispatch(AcceptReceiveRequestAction(selectedFiles: selectedFiles));
+                    },
               icon: const Icon(Icons.check_circle),
               label: Text(t.general.accept),
             ),

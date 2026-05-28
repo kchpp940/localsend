@@ -8,15 +8,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/apk_picker_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
-import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/determine_image_type.dart';
+import 'package:localsend_app/util/file_path_helper.dart';
 import 'package:localsend_app/util/image_converter.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
-import 'package:localsend_app/util/selection_input_pipeline.dart';
 import 'package:localsend_app/util/ui/asset_picker_translated_text_delegate.dart';
 import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:localsend_app/widget/dialogs/message_input_dialog.dart';
@@ -26,9 +28,11 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
+import 'package:uri_content/uri_content.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 final _logger = Logger('FilePickerHelper');
+final _uriContent = UriContent();
 
 enum FilePickerOption {
   file(Icons.description),
@@ -149,20 +153,27 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     );
   }
   try {
-    final rawInputs = <RawSelectionInput>[];
     if (defaultTargetPlatform == TargetPlatform.android) {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
-        rawInputs.addAll(result.map((f) => RawAndroidFileInfoInput(f)));
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(
+              AddFilesAction(
+                files: result,
+                converter: CrossFileConverters.convertFileInfo,
+              ),
+            );
       }
     } else {
       final result = await openFiles();
-      rawInputs.addAll(result.map((f) => RawXFileInput(f)));
-    }
-
-    if (rawInputs.isNotEmpty) {
-      await ref.redux(selectionPipelineProvider).dispatchAsync(
-            PipelineAddAction(inputs: rawInputs),
+      await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(
+            AddFilesAction(
+              files: result,
+              converter: CrossFileConverters.convertXFile,
+            ),
           );
     }
   } catch (e) {
@@ -202,24 +213,17 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   );
   await sleepAsync(200); // Wait for the dialog to be shown
   try {
-    final rawInputs = <RawSelectionInput>[];
     if (defaultTargetPlatform == TargetPlatform.android && (ref.read(deviceInfoProvider).androidSdkInt ?? 0) >= android_channel.contentUriMinSdk) {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
-        rawInputs.add(RawAndroidDirectoryInput(result));
+        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
       }
     } else {
       final directoryPath = await pickDirectoryPath();
       if (directoryPath != null) {
-        rawInputs.add(RawDirectoryInput(directoryPath));
+        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
       }
-    }
-
-    if (rawInputs.isNotEmpty) {
-      await ref.redux(selectionPipelineProvider).dispatchAsync(
-            PipelineAddAction(inputs: rawInputs),
-          );
     }
   } catch (e) {
     if (e is PlatformException && e.code == 'CANCELED') {
@@ -265,10 +269,13 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
     }
   });
 
-  if (result != null && result.isNotEmpty) {
-    await ref.redux(selectionPipelineProvider).dispatchAsync(
-          PipelineAddAction(
-            inputs: result.map((a) => RawAssetEntityInput(a)),
+  if (result != null) {
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction(
+            files: result,
+            converter: CrossFileConverters.convertAssetEntity,
           ),
         );
   }
@@ -276,26 +283,25 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
 
 Future<void> _pickText(BuildContext context, Ref ref) async {
   final result = await showDialog<String>(context: context, builder: (_) => const MessageInputDialog());
-  if (result != null && result.trim().isNotEmpty) {
-    await ref.redux(selectionPipelineProvider).dispatchAsync(
-          PipelineAddAction(inputs: [RawTextInput(result)]),
-        );
+  if (result != null) {
+    ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: result));
   }
 }
 
 Future<void> _pickClipboard(BuildContext context, Ref ref) async {
-  final rawInputs = <RawSelectionInput>[];
-
   final data = await Clipboard.getData(Clipboard.kTextPlain);
-  if (data?.text != null && data!.text!.trim().isNotEmpty) {
-    rawInputs.add(RawTextInput(data.text!));
+  if (data?.text != null) {
+    ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: data!.text!));
+    return;
   }
 
   final image = await Pasteboard.image;
   if (image != null) {
+    // Adding temporary variable because Dart analyzer somehow doesn't properly downcast Uint8List? to Uint8List
     Uint8List currImage = image;
     String imageType = determineImageType(image);
 
+    // On Windows, Pasteboard read image from clipboard as BMP which is large and inefficient. Attempt to convert to PNG
     if (imageType == 'bmp') {
       try {
         final pngImage = await convertBmpToPng(image);
@@ -309,21 +315,43 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
     final now = DateTime.now();
     final fileName =
         'clipboard_${now.year}-${now.month.twoDigitString}-${now.day.twoDigitString}_${now.hour.twoDigitString}-${now.minute.twoDigitString}.$imageType';
-    rawInputs.add(RawBinaryInput(
-      bytes: currImage,
-      fileType: FileType.image,
-      fileName: fileName,
-    ));
+    ref
+        .redux(selectedSendingFilesProvider)
+        .dispatch(
+          AddBinaryAction(
+            bytes: currImage,
+            fileType: FileType.image,
+            fileName: fileName,
+          ),
+        );
+    return;
   }
 
   final List<String> files = await Pasteboard.files();
   if (files.isNotEmpty) {
-    rawInputs.addAll(files.map((e) => RawXFileInput(XFile(e))));
-  }
-
-  if (rawInputs.isNotEmpty) {
-    await ref.redux(selectionPipelineProvider).dispatchAsync(
-          PipelineAddAction(inputs: rawInputs),
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction(
+            files: files.map((e) => XFile(e)).toList(),
+            converter: (file) async {
+              if (!file.path.startsWith('content://')) {
+                return CrossFileConverters.convertXFile(file);
+              }
+              // handle content uri
+              return CrossFile(
+                name: file.name,
+                fileType: file.name.guessFileType(),
+                size: await _uriContent.getContentLength(Uri.parse(file.path)) ?? -1,
+                path: file.path,
+                thumbnail: null,
+                asset: null,
+                bytes: null,
+                lastModified: null,
+                lastAccessed: null,
+              );
+            },
+          ),
         );
     return;
   }
