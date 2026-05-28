@@ -14,8 +14,10 @@ import 'package:localsend_app/pages/donation/donation_page.dart';
 import 'package:localsend_app/pages/language_page.dart';
 import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
+import 'package:localsend_app/provider/logging/diagnostic_logs_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
+import 'package:share_handler/share_handler.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
@@ -527,6 +529,65 @@ class SettingsTab extends StatelessWidget {
                             );
                           },
                         ),
+                      if (vm.advanced) ...[
+                        const SizedBox(height: 20),
+                        Text(
+                          '开发者工具',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 10),
+                        _DiagnosticPreview(),
+                        const SizedBox(height: 10),
+                        _ButtonEntry(
+                          label: '导出诊断包',
+                          buttonLabel: '导出',
+                          onTap: () async {
+                            final diagnostic = ref.notifier(diagnosticLogsProvider);
+                            final file = await diagnostic.exportDiagnosticPackage();
+                            if (file != null && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('诊断包已导出到: ${file.path}'),
+                                  duration: const Duration(seconds: 5),
+                                  action: SnackBarAction(
+                                    label: '分享',
+                                    onPressed: () async {
+                                      await ShareHandlerPlatform.instance.shareFiles(
+                                        (await SharedFile.create(file.path)),
+                                        title: 'LocalSend 诊断包',
+                                        text: 'LocalSend 最近一次传输的诊断信息',
+                                      );
+                                    },
+                                  ),
+                                ),
+                              );
+                            } else if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('没有可导出的诊断数据'),
+                                  duration: Duration(seconds: 3),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        _ButtonEntry(
+                          label: '清除诊断日志',
+                          buttonLabel: '清除',
+                          onTap: () async {
+                            final diagnostic = ref.notifier(diagnosticLogsProvider);
+                            diagnostic.clear();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('诊断日志已清除'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
                     ],
                   ),
                   Row(
@@ -755,6 +816,149 @@ extension on ThemeMode {
       case ThemeMode.dark:
         return t.settingsTab.general.brightnessOptions.dark;
     }
+  }
+}
+
+class _DiagnosticPreview extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final diagnosticState = context.ref.watch(diagnosticLogsProvider);
+    final lastTransfer = diagnosticState.context.lastTransfer;
+    final logCount = diagnosticState.logs.length;
+    final hasActiveSession = diagnosticState.context.currentSessionId != null;
+
+    final sessionMetadata = lastTransfer?.sessionMetadata;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  hasActiveSession ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  color: hasActiveSession ? Colors.green : Colors.grey,
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  hasActiveSession ? '会话进行中' : '无活动会话',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const Spacer(),
+                Text(
+                  '日志: $logCount 条',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+            if (lastTransfer != null) ...[
+              const SizedBox(height: 15),
+              const Divider(height: 1),
+              const SizedBox(height: 15),
+              Text(
+                '最近传输',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 10),
+              _InfoRow(
+                label: '类型',
+                value: lastTransfer.type == TransferType.send ? '发送' : '接收',
+              ),
+              _InfoRow(
+                label: '会话ID',
+                value: lastTransfer.sessionId.substring(0, 8),
+              ),
+              _InfoRow(
+                label: '开始时间',
+                value: _formatDateTime(lastTransfer.startTime),
+              ),
+              if (lastTransfer.endTime != null)
+                _InfoRow(
+                  label: '结束时间',
+                  value: _formatDateTime(lastTransfer.endTime!),
+                ),
+              if (sessionMetadata != null) ...[
+                _InfoRow(
+                  label: '设备',
+                  value: sessionMetadata['type'] == 'send'
+                      ? sessionMetadata['targetDevice']?.toString() ?? '-'
+                      : sessionMetadata['senderDevice']?.toString() ?? '-',
+                ),
+                _InfoRow(
+                  label: '状态',
+                  value: sessionMetadata['status']?.toString() ?? '-',
+                ),
+                _InfoRow(
+                  label: '文件数量',
+                  value: sessionMetadata['fileCount'].toString(),
+                ),
+                _InfoRow(
+                  label: '总大小',
+                  value: _formatBytes(sessionMetadata['totalSize'] as int? ?? 0),
+                ),
+                if (sessionMetadata['fileSummary'] != null)
+                  Builder(
+                    builder: (context) {
+                      final summary = sessionMetadata['fileSummary'] as Map<String, dynamic>;
+                      return _InfoRow(
+                        label: '成功/失败',
+                        value: '${summary['successCount'] ?? 0}/${summary['errorCount'] ?? 0}',
+                      );
+                    },
+                  ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatDateTime(DateTime dt) {
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _InfoRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 80,
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: Theme.of(context).textTheme.bodySmall,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

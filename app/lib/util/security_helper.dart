@@ -4,10 +4,23 @@ import 'dart:typed_data';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:common/model/stored_security_context.dart';
 import 'package:convert/convert.dart';
+import 'package:localsend_app/model/log_entry.dart';
+import 'package:localsend_app/provider/logging/diagnostic_logs_provider.dart';
 import 'package:localsend_app/rust/api/crypto.dart' as rust;
+import 'package:refena_flutter/refena_flutter.dart';
 
 /// Generates a random [SecurityContextResult].
 StoredSecurityContext generateSecurityContext([AsymmetricKeyPair? keyPair]) {
+  final diagnostic = RefenaScope.defaultRef.notifier(diagnosticLogsProvider);
+  final requestId = diagnostic.newRequestId();
+
+  diagnostic.info(
+    'Generating security context',
+    requestId: requestId,
+    category: LogCategory.certificate,
+    tags: {'hasKeyPair': keyPair != null},
+  );
+
   keyPair ??= CryptoUtils.generateRSAKeyPair();
   final privateKey = keyPair.privateKey as RSAPrivateKey;
   final publicKey = keyPair.publicKey as RSAPublicKey;
@@ -24,6 +37,16 @@ StoredSecurityContext generateSecurityContext([AsymmetricKeyPair? keyPair]) {
 
   final hash = calculateHashOfCertificate(certificate);
   final spki = extractPublicKeyFromCertificate(certificate);
+
+  diagnostic.info(
+    'Security context generated successfully',
+    requestId: requestId,
+    category: LogCategory.certificate,
+    tags: {
+      'certificateHash': hash,
+      'validityDays': 365 * 10,
+    },
+  );
 
   return StoredSecurityContext(
     privateKey: CryptoUtils.encodeRSAPrivateKeyToPemPkcs1(privateKey),
@@ -67,6 +90,44 @@ $publicBase64
 Future<void> verifyCertificate({
   required String cert,
   required String publicKey,
+  String? sessionId,
+  String? requestId,
 }) async {
-  await rust.verifyCert(cert: cert, publicKey: publicKey);
+  final diagnostic = RefenaScope.defaultRef.notifier(diagnosticLogsProvider);
+  final reqId = requestId ?? diagnostic.newRequestId();
+  final certHash = calculateHashOfCertificate(cert);
+
+  diagnostic.info(
+    'Verifying certificate',
+    sessionId: sessionId,
+    requestId: reqId,
+    category: LogCategory.certificate,
+    tags: {
+      'certificateHash': certHash,
+      'verificationBackend': 'rust',
+    },
+  );
+
+  try {
+    await rust.verifyCert(cert: cert, publicKey: publicKey);
+
+    diagnostic.info(
+      'Certificate verification succeeded',
+      sessionId: sessionId,
+      requestId: reqId,
+      category: LogCategory.certificate,
+      tags: {'certificateHash': certHash},
+    );
+  } catch (e, st) {
+    diagnostic.error(
+      'Certificate verification failed',
+      sessionId: sessionId,
+      requestId: reqId,
+      category: LogCategory.certificate,
+      error: e,
+      stackTrace: st,
+      tags: {'certificateHash': certHash},
+    );
+    rethrow;
+  }
 }
