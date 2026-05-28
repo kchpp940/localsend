@@ -36,7 +36,7 @@ import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_saver.dart';
@@ -734,7 +734,7 @@ class ReceiveController {
 
         final Map<String, dynamic> jsonBody = jsonDecode(body);
         final List<String> args = (jsonBody['args'] as List?)?.cast<String>() ?? <String>[];
-        final filesAdded = await server.ref.redux(selectionPreviewPlanProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsPreviewAction(args));
+        final filesAdded = await server.ref.redux(selectionPipelineProvider).dispatchAsyncTakeResult(PipelineLoadFromArgsAction(args));
         if (filesAdded) {
           server.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
         }

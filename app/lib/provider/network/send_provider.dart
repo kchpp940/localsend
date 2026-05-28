@@ -20,7 +20,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/rust/api/http.dart' as rust_http;
 import 'package:localsend_app/rust/api/model.dart' as rust_model;
@@ -578,7 +578,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     state = state.removeSession(ref, sessionId);
     if (sessionState.status == SessionStatus.finished && ref.read(settingsProvider).sendMode == SendMode.single) {
       // clear selected files
-      ref.redux(selectionPreviewPlanProvider).dispatch(ClearSelectionPreviewAction());
+      ref.redux(selectionPipelineProvider).dispatch(PipelineClearAction());
     }
   }
 

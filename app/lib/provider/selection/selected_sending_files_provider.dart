@@ -1,168 +1,141 @@
-// DEPRECATED COMPATIBILITY LAYER - DO NOT USE IN NEW CODE
-// Use selectionPreviewPlanProvider and *Preview Actions directly for all new code.
-// Migrate existing usages when possible.
+// ============================================================================
+// MIGRATION STUB — DO NOT USE IN NEW CODE
+// ============================================================================
+// This file exists to provide a clear migration path for existing code that
+// may still reference the old selection provider.
 //
-// This file provides:
-// - A read-only ViewProvider that derives from selectionPreviewPlanProvider
-// - Deprecated Action wrappers that delegate to the new system
+// Old imports will get a DEPRECATED warning at compile time and a clear
+// error message at runtime, instead of silently breaking.
 //
-// Lint warning: This import path is deprecated. See analysis_options.yaml.
+// MIGRATION GUIDE:
+//
+// | Old Symbol                     | New Symbol                      |
+// |--------------------------------|---------------------------------|
+// | selectedSendingFilesProvider   | selectionPipelineProvider       |
+// | AddMessageAction               | PipelineAddAction + RawTextInput|
+// | AddBinaryAction                | PipelineAddAction + RawBinaryInput|
+// | AddFilesAction<T>              | PipelineAddAction + appropriate Raw*Input|
+// | AddDirectoryAction             | PipelineAddAction + RawDirectoryInput|
+// | AddAndroidDirectoryAction      | PipelineAddAction + RawAndroidDirectoryInput|
+// | AddSelectionInputAction        | PipelineAddAction               |
+// | RemoveSelectedFileAction       | PipelineRemoveAction            |
+// | UpdateMessageAction            | PipelineUpdateMessageAction     |
+// | ClearSelectionAction           | PipelineClearAction             |
+// | LoadSelectionFromArgsAction    | PipelineLoadFromArgsAction      |
+// | SelectionInputPipeline.process | processSelectionInputs (top-level fn)|
+// ============================================================================
 
-import 'dart:async';
-import 'dart:typed_data';
-
-import 'package:common/model/file_type.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
-import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
+import 'package:localsend_app/util/selection_input_pipeline.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
-/// **DEPRECATED** - Use [selectionPreviewPlanProvider] directly.
-///
-/// Read-only backward-compatible provider that returns just the selected files list.
-/// This is a ViewProvider (derived) - you cannot dispatch Actions to it.
-/// All file operations must go through selectionPreviewPlanProvider.
-@Deprecated('Use selectionPreviewPlanProvider instead')
-final selectedSendingFilesProvider = ViewProvider((ref) {
-  return ref.watch(selectionPreviewPlanProvider).selectedFiles;
-});
-
-// ---------------------------------------------------------------------------
-// Deprecated Action wrappers
-// These work ONLY with dispatchAsyncTakeResult / dispatchAsync on GLOBAL ref
-// and internally delegate to the new *Preview Actions.
-// ---------------------------------------------------------------------------
-
-@Deprecated('Use AddMessagePreviewAction on selectionPreviewPlanProvider instead')
-class AddMessageAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final String message;
-  final int? index;
-
-  AddMessageAction({
-    required this.message,
-    this.index,
-  });
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(AddMessagePreviewAction(message: message, index: index));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [selectionPipelineProvider] instead.
+@Deprecated('Use selectionPipelineProvider instead. See file for migration guide.')
+ReduxProvider<SelectionPipelineNotifier, List<CrossFile>> get selectedSendingFilesProvider {
+  throw StateError(
+    'selectedSendingFilesProvider has been removed.\n'
+    'MIGRATION: Use selectionPipelineProvider instead.\n'
+    'See lib/provider/selection/selected_sending_files_provider.dart for the full migration guide.',
+  );
 }
 
-@Deprecated('Use UpdateMessagePreviewAction on selectionPreviewPlanProvider instead')
-class UpdateMessageAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final String message;
-  final int index;
-
-  UpdateMessageAction({
-    required this.message,
-    required this.index,
-  });
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(UpdateMessagePreviewAction(message: message, index: index));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineAddAction] with [RawTextInput] instead.
+@Deprecated('Use PipelineAddAction(inputs: [RawTextInput(message)]) instead.')
+dynamic AddMessageAction({required String message, int? index}) {
+  throw StateError(
+    'AddMessageAction has been removed.\n'
+    'MIGRATION: PipelineAddAction(inputs: [RawTextInput(message)])',
+  );
 }
 
-@Deprecated('Use AddBinaryPreviewAction on selectionPreviewPlanProvider instead')
-class AddBinaryAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final Uint8List bytes;
-  final FileType fileType;
-  final String fileName;
-
-  AddBinaryAction({
-    required this.bytes,
-    required this.fileType,
-    required this.fileName,
-  });
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(AddBinaryPreviewAction(
-      bytes: bytes,
-      fileType: fileType,
-      fileName: fileName,
-    ));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineAddAction] with [RawBinaryInput] instead.
+@Deprecated('Use PipelineAddAction with RawBinaryInput instead.')
+dynamic AddBinaryAction({required dynamic bytes, required dynamic fileType, required String fileName}) {
+  throw StateError(
+    'AddBinaryAction has been removed.\n'
+    'MIGRATION: PipelineAddAction(inputs: [RawBinaryInput(bytes: bytes, fileType: fileType, fileName: fileName)])',
+  );
 }
 
-@Deprecated('Use AddFilesPreviewAction on selectionPreviewPlanProvider instead')
-class AddFilesAction<T> extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final Iterable<T> files;
-  final Future<CrossFile> Function(T) converter;
-
-  AddFilesAction({
-    required this.files,
-    required this.converter,
-  });
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(AddFilesPreviewAction<T>(files: files, converter: converter));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineAddAction] with appropriate Raw*Input types instead.
+@Deprecated('Use PipelineAddAction with specific Raw*Input types instead.')
+dynamic AddFilesAction<T>({required Iterable<T> files, required dynamic converter}) {
+  throw StateError(
+    'AddFilesAction<T> has been removed.\n'
+    'MIGRATION: Use PipelineAddAction with specific Raw*Input types (RawXFileInput, RawFileInput, etc.).\n'
+    'Example: PipelineAddAction(inputs: files.map((f) => RawXFileInput(f)))',
+  );
 }
 
-@Deprecated('Use AddDirectoryPreviewAction on selectionPreviewPlanProvider instead')
-class AddDirectoryAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final String directoryPath;
-
-  AddDirectoryAction(this.directoryPath);
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(AddDirectoryPreviewAction(directoryPath));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineAddAction] with [RawDirectoryInput] instead.
+@Deprecated('Use PipelineAddAction(inputs: [RawDirectoryInput(path)]) instead.')
+dynamic AddDirectoryAction(String directoryPath) {
+  throw StateError(
+    'AddDirectoryAction has been removed.\n'
+    'MIGRATION: PipelineAddAction(inputs: [RawDirectoryInput(directoryPath)])',
+  );
 }
 
-@Deprecated('Use AddAndroidDirectoryPreviewAction on selectionPreviewPlanProvider instead')
-class AddAndroidDirectoryAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final android_channel.PickDirectoryResult result;
-
-  AddAndroidDirectoryAction(this.result);
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(AddAndroidDirectoryPreviewAction(result));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineAddAction] with [RawAndroidDirectoryInput] instead.
+@Deprecated('Use PipelineAddAction(inputs: [RawAndroidDirectoryInput(result)]) instead.')
+dynamic AddAndroidDirectoryAction(dynamic result) {
+  throw StateError(
+    'AddAndroidDirectoryAction has been removed.\n'
+    'MIGRATION: PipelineAddAction(inputs: [RawAndroidDirectoryInput(result)])',
+  );
 }
 
-@Deprecated('Use RemoveFilePreviewAction on selectionPreviewPlanProvider instead')
-class RemoveSelectedFileAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  final int index;
-
-  RemoveSelectedFileAction(this.index);
-
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(RemoveFilePreviewAction(index));
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineAddAction] instead.
+@Deprecated('Use PipelineAddAction instead.')
+dynamic AddSelectionInputAction({required dynamic inputs, int? index}) {
+  throw StateError(
+    'AddSelectionInputAction has been renamed.\n'
+    'MIGRATION: PipelineAddAction(inputs: inputs, index: index)',
+  );
 }
 
-@Deprecated('Use LoadSelectionFromArgsPreviewAction on selectionPreviewPlanProvider instead')
-class LoadSelectionFromArgsAction extends AsyncGlobalActionWithResult<bool> {
-  final List<String> args;
-
-  LoadSelectionFromArgsAction(this.args);
-
-  @override
-  Future<bool> reduce() async {
-    return await ref.global.dispatchAsyncTakeResult<bool>(LoadSelectionFromArgsPreviewAction(args));
-  }
+/// Use [PipelineRemoveAction] instead.
+@Deprecated('Use PipelineRemoveAction instead.')
+dynamic RemoveSelectedFileAction(int index) {
+  throw StateError(
+    'RemoveSelectedFileAction has been renamed.\n'
+    'MIGRATION: PipelineRemoveAction(index)',
+  );
 }
 
-@Deprecated('Use ClearSelectionPreviewAction on selectionPreviewPlanProvider instead')
-class ClearSelectionAction extends AsyncGlobalActionWithResult<List<CrossFile>> {
-  @override
-  Future<List<CrossFile>> reduce() async {
-    await ref.global.dispatchAsync(ClearSelectionPreviewAction());
-    return ref.global.read(selectionPreviewPlanProvider).selectedFiles;
-  }
+/// Use [PipelineUpdateMessageAction] instead.
+@Deprecated('Use PipelineUpdateMessageAction instead.')
+dynamic UpdateMessageAction({required String message, required int index}) {
+  throw StateError(
+    'UpdateMessageAction has been renamed.\n'
+    'MIGRATION: PipelineUpdateMessageAction(message: message, index: index)',
+  );
+}
+
+/// Use [PipelineClearAction] instead.
+@Deprecated('Use PipelineClearAction instead.')
+dynamic ClearSelectionAction() {
+  throw StateError(
+    'ClearSelectionAction has been renamed.\n'
+    'MIGRATION: PipelineClearAction()',
+  );
+}
+
+/// Use [PipelineLoadFromArgsAction] instead.
+@Deprecated('Use PipelineLoadFromArgsAction instead.')
+dynamic LoadSelectionFromArgsAction(List<String> args) {
+  throw StateError(
+    'LoadSelectionFromArgsAction has been renamed.\n'
+    'MIGRATION: PipelineLoadFromArgsAction(args)',
+  );
+}
+
+/// Use top-level [processSelectionInputs] instead.
+@Deprecated('Use processSelectionInputs instead.')
+dynamic get SelectionInputPipeline {
+  throw StateError(
+    'SelectionInputPipeline class has been removed.\n'
+    'MIGRATION: Use the top-level processSelectionInputs() function instead.',
+  );
 }

@@ -14,12 +14,10 @@ import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
-import 'package:localsend_app/provider/send_preview_provider.dart';
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
-import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/big_button.dart';
@@ -86,8 +84,89 @@ class SendTab extends StatelessWidget {
                     }).toList(),
                   ),
                 ] else ...[
-                  _SendSelectionCard(
-                    vm: vm,
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 15, top: 5, bottom: 15),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                t.sendTab.selection.title,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const Spacer(),
+                              CustomIconButton(
+                                onPressed: () => ref.redux(selectionPipelineProvider).dispatch(PipelineClearAction()),
+                                child: Icon(Icons.close, color: Theme.of(context).colorScheme.secondary),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(t.sendTab.selection.files(files: vm.selectedFiles.length)),
+                          Text(t.sendTab.selection.size(size: vm.selectedFiles.fold(0, (prev, curr) => prev + curr.size).asReadableFileSize)),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: defaultThumbnailSize,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: vm.selectedFiles.length,
+                              itemBuilder: (context, index) {
+                                final file = vm.selectedFiles[index];
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 10),
+                                  child: SmartFileThumbnail.fromCrossFile(file),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                ),
+                                onPressed: () async {
+                                  await context.push(() => const SelectedFilesPage());
+                                },
+                                child: Text(t.general.edit),
+                              ),
+                              const SizedBox(width: 15),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Theme.of(context).colorScheme.primary,
+                                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                                ),
+                                onPressed: () async {
+                                  if (_options.length == 1) {
+                                    // open directly
+                                    await ref.global.dispatchAsync(
+                                      PickFileAction(
+                                        option: _options.first,
+                                        context: context,
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  await AddFileDialog.open(
+                                    context: context,
+                                    options: _options,
+                                  );
+                                },
+                                icon: const Icon(Icons.add),
+                                label: Text(t.general.add),
+                              ),
+                              const SizedBox(width: 15),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
                 Row(
@@ -201,186 +280,6 @@ class SendTab extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _SendSelectionCard extends StatelessWidget {
-  final SendTabVm vm;
-
-  const _SendSelectionCard({required this.vm});
-
-  @override
-  Widget build(BuildContext context) {
-    final ref = context.ref;
-    final preview = ref.watch(sendPreviewProvider);
-    final theme = Theme.of(context);
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 15, top: 5, bottom: 15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  t.sendTab.selection.title,
-                  style: theme.textTheme.titleMedium,
-                ),
-                const Spacer(),
-                CustomIconButton(
-                  onPressed: () => ref.redux(selectionPreviewPlanProvider).dispatch(ClearSelectionPreviewAction()),
-                  child: Icon(Icons.close, color: theme.colorScheme.secondary),
-                ),
-                const SizedBox(width: 5),
-              ],
-            ),
-            const SizedBox(height: 5),
-            Text(t.sendTab.selection.files(files: preview.totalFileCount)),
-            Text(t.sendTab.selection.size(size: preview.readableTotalSize)),
-            if (preview.typeGroups.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: preview.typeGroups.map((group) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(group.fileType.icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${group.count}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-            if (preview.hasDirectories || preview.hasIgnoredFiles) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (preview.hasDirectories)
-                    _InfoChip(
-                      icon: Icons.folder,
-                      label: t.sendTab.selection.directories,
-                      count: preview.directoryRoots.keys.where((k) => k != '\$root').length,
-                    ),
-                  if (preview.hasIgnoredFiles)
-                    _InfoChip(
-                      icon: Icons.block,
-                      label: t.sendTab.selection.ignored,
-                      count: preview.ignoredFiles.length,
-                      color: theme.colorScheme.warning,
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 10),
-            SizedBox(
-              height: defaultThumbnailSize,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: preview.allFiles.length,
-                itemBuilder: (context, index) {
-                  final file = preview.allFiles[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: SmartFileThumbnail.fromCrossFile(file),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.onSurface,
-                  ),
-                  onPressed: () async {
-                    await context.push(() => const SelectedFilesPage());
-                  },
-                  child: Text(t.sendTab.selection.viewDetails),
-                ),
-                const SizedBox(width: 15),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: theme.colorScheme.primary,
-                    foregroundColor: theme.colorScheme.onPrimary,
-                  ),
-                  onPressed: () async {
-                    if (_options.length == 1) {
-                      await ref.global.dispatchAsync(
-                        PickFileAction(
-                          option: _options.first,
-                          context: context,
-                        ),
-                      );
-                      return;
-                    }
-                    await AddFileDialog.open(
-                      context: context,
-                      options: _options,
-                    );
-                  },
-                  icon: const Icon(Icons.add),
-                  label: Text(t.general.add),
-                ),
-                const SizedBox(width: 15),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _InfoChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final int count;
-  final Color? color;
-
-  const _InfoChip({
-    required this.icon,
-    required this.label,
-    required this.count,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color ?? theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 4),
-          Text('$label ($count)', style: theme.textTheme.bodySmall),
-        ],
-      ),
     );
   }
 }

@@ -59,14 +59,7 @@
     "selection": {
       "title": "Selection",
       "files": "Files: {files}",
-      "size": "Size: {size}",
-      "byType": "By type",
-      "directories": "Directories",
-      "ignored": "Ignored files",
-      "showAll": "Show all",
-      "expandFolders": "Expand folders",
-      "hideIgnored": "Hide ignored",
-      "viewDetails": "View details"
+      "size": "Size: {size}"
     },
     "picker": {
       "file": "File",
@@ -208,18 +201,7 @@
     "apps": "{n} Apps"
   },
   "selectedFilesPage": {
-    "deleteAll": "Delete all",
-    "groupByType": "Group by type",
-    "groupByFolder": "Group by folder",
-    "flatList": "Flat list",
-    "ignoredCount": "{n} file(s) ignored by send-ignore rules",
-    "showIgnored": "Show ignored files",
-    "hideIgnored": "Hide ignored files",
-    "matchedRule": "Matched rule: {rule}",
-    "emptyFolder": "Empty folder",
-    "subFolders": "{n} subfolder(s)",
-    "filesInFolder": "{n} file(s)",
-    "totalInFolder": "Total: {size}"
+    "deleteAll": "Delete all"
   },
   "receivePage": {
     "subTitle": {

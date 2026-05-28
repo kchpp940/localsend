@@ -59,14 +59,7 @@
     "selection": {
       "title": "选择",
       "files": "文件：{files}",
-      "size": "大小：{size}",
-      "byType": "按类型",
-      "directories": "目录",
-      "ignored": "已忽略的文件",
-      "showAll": "显示全部",
-      "expandFolders": "展开文件夹",
-      "hideIgnored": "隐藏已忽略",
-      "viewDetails": "查看详情"
+      "size": "大小：{size}"
     },
     "picker": {
       "file": "文件",
@@ -201,18 +194,7 @@
     "apps": "{n} 个应用"
   },
   "selectedFilesPage": {
-    "deleteAll": "全部删除",
-    "groupByType": "按类型分组",
-    "groupByFolder": "按文件夹分组",
-    "flatList": "扁平列表",
-    "ignoredCount": "{n} 个文件被 send-ignore 规则过滤",
-    "showIgnored": "显示已忽略文件",
-    "hideIgnored": "隐藏已忽略文件",
-    "matchedRule": "匹配规则：{rule}",
-    "emptyFolder": "空文件夹",
-    "subFolders": "{n} 个子文件夹",
-    "filesInFolder": "{n} 个文件",
-    "totalInFolder": "合计：{size}"
+    "deleteAll": "全部删除"
   },
   "receivePage": {
     "subTitle": {

@@ -10,9 +10,9 @@ import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/selection_input_pipeline.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -84,20 +84,11 @@ class _HomePageState extends State<HomePage> with Refena {
         });
       },
       onDragDone: (event) async {
-        if (event.files.length == 1 && Directory(event.files.first.path).existsSync()) {
-          // user dropped a directory
-          await ref.redux(selectionPreviewPlanProvider).dispatchAsync(AddDirectoryPreviewAction(event.files.first.path));
-        } else {
-          // user dropped one or more files
-          await ref
-              .redux(selectionPreviewPlanProvider)
-              .dispatchAsync(
-                AddFilesPreviewAction(
-                  files: event.files,
-                  converter: CrossFileConverters.convertXFile,
-                ),
-              );
-        }
+        await ref.redux(selectionPipelineProvider).dispatchAsync(
+              PipelineAddAction(
+                inputs: event.files.map((f) => RawXFileInput(f)),
+              ),
+            );
         vm.changeTab(HomeTab.send);
       },
       child: ResponsiveBuilder(

@@ -70,7 +70,6 @@ class Translations implements BaseTranslations<AppLocale, Translations> {
   late final TranslationsDialogsEn dialogs = TranslationsDialogsEn.internal(_root);
   late final TranslationsSanitizationEn sanitization = TranslationsSanitizationEn.internal(_root);
   late final TranslationsTrayEn tray = TranslationsTrayEn.internal(_root);
-  late final TranslationsNotificationEn notification = TranslationsNotificationEn.internal(_root);
   late final TranslationsWebEn web = TranslationsWebEn.internal(_root);
   late final TranslationsAssetPickerEn assetPicker = TranslationsAssetPickerEn.internal(_root);
 }
@@ -740,35 +739,6 @@ class TranslationsTrayEn {
 
   /// en: 'Exit'
   String get closeWindows => 'Exit';
-}
-
-// Path: notification
-class TranslationsNotificationEn {
-  TranslationsNotificationEn.internal(this._root);
-
-  final Translations _root; // ignore: unused_field
-
-  // Translations
-
-  /// en: 'Incoming files'
-  String get incomingFilesTitle => 'Incoming files';
-
-  /// en: '(one) {{sender}} wants to send you a file (other) {{sender}} wants to send you {{n}} files'
-  String incomingFilesBody({required num n, required String sender}) =>
-      (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(
-        n,
-        one: '$sender wants to send you a file',
-        other: '$sender wants to send you $n files',
-      );
-
-  /// en: '{{sender}} sent a message'
-  String incomingMessageTitle({required String sender}) => '$sender sent a message';
-
-  /// en: 'Later'
-  String get later => 'Later';
-
-  /// en: 'Open LocalSend'
-  String get open => 'Open LocalSend';
 }
 
 // Path: web

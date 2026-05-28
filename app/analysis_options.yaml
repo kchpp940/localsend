@@ -16,14 +16,6 @@ analyzer:
     - lib/**.g.dart
     - lib/**.freezed.dart
     - submodules/**
-  errors:
-    deprecated_member_use: warning
-    deprecated_member_use_from_same_package: warning
-  # Migration check: warn on deprecated selectedSendingFilesProvider imports
-  # Use selectionPreviewPlanProvider instead for new code
-  language:
-    strict-inference: false
-    strict-raw-types: false
 
 formatter:
   trailing_commas: preserve

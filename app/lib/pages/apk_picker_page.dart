@@ -3,9 +3,9 @@ import 'package:device_apps/device_apps.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/apk_provider.dart';
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:localsend_app/util/selection_input_pipeline.dart';
 import 'package:localsend_app/util/ui/nav_bar_padding.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
@@ -25,12 +25,9 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
   final List<Application> _selectedApps = [];
 
   Future<void> _pickApp(Application app) async {
-    await ref
-        .redux(selectionPreviewPlanProvider)
-        .dispatchAsync(
-          AddFilesPreviewAction(
-            files: [app],
-            converter: CrossFileConverters.convertApplication,
+    await ref.redux(selectionPipelineProvider).dispatchAsync(
+          PipelineAddAction(
+            inputs: [RawApplicationInput(app)],
           ),
         );
 
@@ -40,18 +37,11 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
   }
 
   Future<void> _pickApps(List<Application> apps) async {
-    // ignore: discarded_futures
-
-    for (Application app in apps) {
-      await ref
-          .redux(selectionPreviewPlanProvider)
-          .dispatchAsync(
-            AddFilesPreviewAction(
-              files: [app],
-              converter: CrossFileConverters.convertApplication,
-            ),
-          );
-    }
+    await ref.redux(selectionPipelineProvider).dispatchAsync(
+          PipelineAddAction(
+            inputs: apps.map((app) => RawApplicationInput(app)),
+          ),
+        );
 
     if (mounted) {
       context.pop();

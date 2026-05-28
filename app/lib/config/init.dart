@@ -29,7 +29,7 @@ import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/purchase_provider.dart';
 
 // [FOSS_REMOVE_END]
-import 'package:localsend_app/provider/selection/selection_preview_plan_provider.dart';
+import 'package:localsend_app/provider/selection/selection_pipeline_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
@@ -38,10 +38,9 @@ import 'package:localsend_app/rust/frb_generated.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
-import 'package:localsend_app/util/native/content_uri_helper.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
+import 'package:localsend_app/util/selection_input_pipeline.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -232,18 +231,19 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       // handle dropped files
       pendingFilesStream.listen((files) async {
         await ref.global.dispatchAsync(
-          _HandleAppStartArgumentsAction(
-            args: files,
+          _HandleMacOSPendingFilesAction(
+            files: files,
           ),
         );
       });
 
       // handle dropped strings
-      pendingStringsStream.listen((pendingStrings) {
-        for (final string in pendingStrings) {
-          ref.redux(selectionPreviewPlanProvider).dispatch(AddMessagePreviewAction(message: string));
-        }
-        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+      pendingStringsStream.listen((pendingStrings) async {
+        await ref.global.dispatchAsync(
+          _HandleMacOSPendingStringsAction(
+            strings: pendingStrings,
+          ),
+        );
       });
 
       await setupMethodCallHandler();
@@ -308,18 +308,19 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
+    final rawInputs = <RawSelectionInput>[];
     final message = payload.content;
     if (message != null && message.trim().isNotEmpty) {
-      ref.redux(selectionPreviewPlanProvider).dispatch(AddMessagePreviewAction(message: message));
+      rawInputs.add(RawTextInput(message));
     }
-    await ref
-        .redux(selectionPreviewPlanProvider)
-        .dispatchAsync(
-          AddFilesPreviewAction(
-            files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
-            converter: CrossFileConverters.convertSharedAttachment,
-          ),
-        );
+    final attachments = payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[];
+    rawInputs.addAll(attachments.map((a) => RawSharedAttachmentInput(a)));
+
+    if (rawInputs.isNotEmpty) {
+      await ref.redux(selectionPipelineProvider).dispatchAsync(
+            PipelineAddAction(inputs: rawInputs),
+          );
+    }
 
     ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
   }
@@ -334,9 +335,43 @@ class _HandleAppStartArgumentsAction extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
-    final filesAdded = await ref.redux(selectionPreviewPlanProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsPreviewAction(args));
+    final filesAdded = await ref.redux(selectionPipelineProvider).dispatchAsyncTakeResult(PipelineLoadFromArgsAction(args));
     if (filesAdded) {
       ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
     }
+  }
+}
+
+class _HandleMacOSPendingFilesAction extends AsyncGlobalAction {
+  final List<String> files;
+
+  _HandleMacOSPendingFilesAction({
+    required this.files,
+  });
+
+  @override
+  Future<void> reduce() async {
+    final rawInputs = files.map((f) => RawFilePathInput(f));
+    await ref.redux(selectionPipelineProvider).dispatchAsync(
+          PipelineAddAction(inputs: rawInputs),
+        );
+    ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+  }
+}
+
+class _HandleMacOSPendingStringsAction extends AsyncGlobalAction {
+  final List<String> strings;
+
+  _HandleMacOSPendingStringsAction({
+    required this.strings,
+  });
+
+  @override
+  Future<void> reduce() async {
+    final rawInputs = strings.where((s) => s.trim().isNotEmpty).map((s) => RawTextInput(s));
+    await ref.redux(selectionPipelineProvider).dispatchAsync(
+          PipelineAddAction(inputs: rawInputs),
+        );
+    ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
   }
 }
