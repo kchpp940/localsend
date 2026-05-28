@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/state/server/receive_request_state.dart';
 import 'package:localsend_app/pages/receive_page.dart';
-import 'package:localsend_app/provider/network/server/controller/receive_request_controller.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
@@ -17,22 +16,19 @@ import 'package:refena_flutter/refena_flutter.dart';
 
 class ReceiveOptionsPage extends StatelessWidget {
   final ReceivePageVm vm;
-  final ReduxProvider<ReceiveRequestController, ReceiveRequestState?> controllerProvider;
 
-  const ReceiveOptionsPage(this.vm, this.controllerProvider);
+  const ReceiveOptionsPage(this.vm);
 
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final requestState = ref.watch(controllerProvider);
-    if (requestState == null) {
+    final receiveSession = ref.watch(serverProvider.select((s) => s?.session));
+    if (receiveSession == null) {
       return Scaffold(
         body: Container(),
       );
     }
     final selectState = ref.watch(selectedReceivingFilesProvider);
-    final controller = ref.redux(controllerProvider).notifier;
-    final isHttp = controller.type == ReceiveRequestType.http;
 
     return Scaffold(
       appBar: AppBar(
@@ -44,14 +40,14 @@ class ReceiveOptionsPage extends StatelessWidget {
           Row(
             children: [
               Text(t.receiveOptionsPage.destination, style: Theme.of(context).textTheme.titleLarge),
-              if (checkPlatformWithFileSystem() && isHttp)
+              if (checkPlatformWithFileSystem())
                 Padding(
                   padding: const EdgeInsets.only(left: 10),
                   child: CustomIconButton(
                     onPressed: () async {
                       final directory = await pickDirectoryPath();
                       if (directory != null) {
-                        ref.redux(controllerProvider).dispatch(SetDestinationDirectoryAction(directory));
+                        ref.notifier(serverProvider).setSessionDestinationDir(directory);
                       }
                     },
                     child: const Icon(Icons.edit),
@@ -60,12 +56,8 @@ class ReceiveOptionsPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 5),
-          Text(
-            checkPlatformWithFileSystem() && isHttp
-                ? requestState.destinationDirectory
-                : t.receiveOptionsPage.appDirectory,
-          ),
-          if (checkPlatformWithGallery() && isHttp)
+          Text(checkPlatformWithFileSystem() ? receiveSession.destinationDirectory : t.receiveOptionsPage.appDirectory),
+          if (checkPlatformWithGallery())
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -75,7 +67,7 @@ class ReceiveOptionsPage extends StatelessWidget {
                 Row(
                   children: [
                     CustomDropdownButton<bool>(
-                      value: requestState.saveToGallery,
+                      value: receiveSession.saveToGallery,
                       expanded: false,
                       items: [false, true].map((b) {
                         return DropdownMenuItem(
@@ -90,9 +82,9 @@ class ReceiveOptionsPage extends StatelessWidget {
                           ),
                         );
                       }).toList(),
-                      onChanged: (b) => ref.redux(controllerProvider).dispatch(SetSaveToGalleryAction(b)),
+                      onChanged: (b) => ref.notifier(serverProvider).setSessionSaveToGallery(b),
                     ),
-                    if (requestState.containsDirectories && !requestState.saveToGallery) ...[
+                    if (receiveSession.containsDirectories && !receiveSession.saveToGallery) ...[
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(t.receiveOptionsPage.saveToGalleryOff, style: const TextStyle(color: Colors.grey)),

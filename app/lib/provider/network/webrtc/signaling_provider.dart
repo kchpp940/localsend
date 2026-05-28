@@ -140,7 +140,7 @@ class _SetupSignalingConnection extends AsyncGlobalAction {
                 );
             break;
           case WsServerMessage_Offer():
-            final webrtcReceiveProvider = ReduxProvider<WebRTCReceiveService, WebRTCReceiveState>((ref) {
+            final provider = ReduxProvider<WebRTCReceiveService, WebRTCReceiveState>((ref) {
               return WebRTCReceiveService(
                 signalingServer: signalingServer,
                 stunServers: ref.read(signalingProvider).stunServers,
@@ -152,7 +152,7 @@ class _SetupSignalingConnection extends AsyncGlobalAction {
               );
             });
 
-            await ref.redux(webrtcReceiveProvider).dispatchAsync(AcceptOfferAction());
+            await ref.redux(provider).dispatchAsync(AcceptOfferAction());
             break;
           case WsServerMessage_Answer():
           case WsServerMessage_Error():

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:common/model/device.dart';
 import 'package:common/model/file_type.dart';
 import 'package:common/model/session_status.dart';
@@ -41,6 +43,8 @@ class ReceiveSessionState with ReceiveSessionStateMappable implements SessionSta
   /// WARNING: This list is modified in-place!
   final Set<String> createdDirectories;
 
+  final StreamController<Map<String, String>?>? responseHandler;
+
   const ReceiveSessionState({
     required this.sessionId,
     required this.status,
@@ -53,6 +57,7 @@ class ReceiveSessionState with ReceiveSessionStateMappable implements SessionSta
     required this.cacheDirectory,
     required this.saveToGallery,
     required this.createdDirectories,
+    required this.responseHandler,
   });
 
   /// Returns the message of this request if this is a "message request".

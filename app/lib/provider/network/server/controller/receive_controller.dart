@@ -31,7 +31,6 @@ import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/controller/common.dart';
-import 'package:localsend_app/provider/network/server/controller/receive_request_controller.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
@@ -42,6 +41,7 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_saver.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/util/rust.dart';
 import 'package:localsend_app/util/simple_server.dart';
 import 'package:localsend_app/widget/dialogs/open_file_dialog.dart';
@@ -228,35 +228,33 @@ class ReceiveController {
     _logger.info('Session Id: $sessionId');
     _logger.info('Destination Directory: $destinationDir');
 
-    final sender = dto.info.toDevice(request.ip, port, https, null);
-    final senderAlias = server.ref.read(favoritesProvider).firstWhereOrNull((e) => e.fingerprint == dto.info.fingerprint)?.alias ?? dto.info.alias;
-    final files = {
-      for (final file in dto.files.values)
-        file.id: ReceivingFile(
-          file: file,
-          status: FileStatus.queue,
-          token: null,
-          desiredName: null,
-          path: null,
-          savedToGallery: false,
-          errorMessage: null,
-        ),
-    };
-
+    final streamController = StreamController<Map<String, String>?>();
     server.setState(
       (oldState) => oldState?.copyWith(
         session: ReceiveSessionState(
           sessionId: sessionId,
           status: SessionStatus.waiting,
-          sender: sender,
-          senderAlias: senderAlias,
-          files: files,
+          sender: dto.info.toDevice(request.ip, port, https, null),
+          senderAlias: server.ref.read(favoritesProvider).firstWhereOrNull((e) => e.fingerprint == dto.info.fingerprint)?.alias ?? dto.info.alias,
+          files: {
+            for (final file in dto.files.values)
+              file.id: ReceivingFile(
+                file: file,
+                status: FileStatus.queue,
+                token: null,
+                desiredName: null,
+                path: null,
+                savedToGallery: false,
+                errorMessage: null,
+              ),
+          },
           startTime: null,
           endTime: null,
           destinationDirectory: destinationDir,
           cacheDirectory: cacheDir,
           saveToGallery: checkPlatformWithGallery() && settings.saveToGallery && dto.files.values.every((f) => !f.fileName.contains('/')),
           createdDirectories: {},
+          responseHandler: streamController,
         ),
       ),
     );
@@ -276,6 +274,10 @@ class ReceiveController {
         for (final f in dto.files.values) f.id: f.fileName,
       };
     } else {
+      if (checkPlatformHasTray() && (await windowManager.isMinimized() || !(await windowManager.isVisible()) || !(await windowManager.isFocused()))) {
+        await showFromTray();
+      }
+
       final message = server.getState().session?.message;
       if (message != null) {
         // Message already received
@@ -296,26 +298,52 @@ class ReceiveController {
             );
       }
 
-      final sessionState = server.getState().session!;
-      final receiveRequestProvider = createHttpReceiveRequestProvider(
-        sessionId: sessionId,
-        status: SessionStatus.waiting,
-        sender: sender,
-        showSenderInfo: true,
-        files: files.values.map((f) => f.file).toList(),
-        message: message,
-        destinationDirectory: sessionState.destinationDirectory,
-        saveToGallery: sessionState.saveToGallery,
-        containsDirectories: sessionState.containsDirectories,
-      );
+      final receiveProvider = ViewProvider((ref) {
+        final session = ref.watch(serverProvider.select((state) => state?.session));
+        return ReceivePageVm(
+          status: session?.status,
+          sender: session?.sender ?? Device.empty,
+          showSenderInfo: true,
+          files: session?.files.values.map((f) => f.file).toList() ?? [],
+          message: message,
+          onAccept: () async {
+            if (message != null) {
+              // accept nothing
+              ref.notifier(serverProvider).acceptFileRequest({});
+              return;
+            }
 
-      final requestController = server.ref.redux(receiveRequestProvider).notifier;
+            final sessionId = ref.read(serverProvider)?.session?.sessionId;
+            if (sessionId == null) {
+              return;
+            }
+
+            final selectedFiles = ref.read(selectedReceivingFilesProvider);
+            ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
+
+            await Routerino.context.pushAndRemoveUntilImmediately(
+              removeUntil: ReceivePage,
+              builder: () => ProgressPage(
+                showAppBar: false,
+                closeSessionOnClose: true,
+                sessionId: sessionId,
+              ),
+            );
+          },
+          onDecline: () {
+            ref.notifier(serverProvider).declineFileRequest();
+          },
+          onClose: () {
+            ref.notifier(serverProvider).closeSession();
+          },
+        );
+      });
 
       // ignore: use_build_context_synchronously, unawaited_futures
-      Routerino.context.push(() => ReceivePage(receiveRequestProvider));
+      Routerino.context.push(() => ReceivePage(receiveProvider));
 
       // Delayed response (waiting for user's decision)
-      selection = await requestController.waitForDecision();
+      selection = await streamController.stream.first;
     }
 
     if (server.getState().session == null) {
@@ -335,19 +363,12 @@ class ReceiveController {
       return await request.respondJson(204);
     }
 
-    // Read final configuration from request controller
-    final requestState = server.ref.read(receiveRequestProvider);
-    final finalDestinationDir = requestState?.destinationDirectory ?? server.getState().session!.destinationDirectory;
-    final finalSaveToGallery = requestState?.saveToGallery ?? server.getState().session!.saveToGallery;
-
     server.setState(
       (oldState) {
         final receiveState = oldState!.session!;
         return oldState.copyWith(
           session: receiveState.copyWith(
             status: SessionStatus.sending,
-            destinationDirectory: finalDestinationDir,
-            saveToGallery: finalSaveToGallery,
             files: Map.fromEntries(
               receiveState.files.values.map((entry) {
                 final desiredName = selection![entry.file.id];
@@ -365,6 +386,7 @@ class ReceiveController {
                 );
               }),
             ),
+            responseHandler: null,
           ),
         );
       },
@@ -725,9 +747,23 @@ class ReceiveController {
   }
 
   void acceptFileRequest(Map<String, String> fileNameMap) {
+    final controller = server.getState().session?.responseHandler;
+    if (controller == null || controller.isClosed) {
+      return;
+    }
+
+    controller.add(fileNameMap);
+    controller.close(); // ignore: discarded_futures
   }
 
   void declineFileRequest() {
+    final controller = server.getState().session?.responseHandler;
+    if (controller == null || controller.isClosed) {
+      return;
+    }
+
+    controller.add(null);
+    controller.close(); // ignore: discarded_futures
   }
 
   /// Updates the destination directory for the current session.
