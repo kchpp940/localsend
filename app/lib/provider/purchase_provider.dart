@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/state/purchase_state.dart';
-import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 final purchaseProvider = ReduxProvider<PurchaseService, PurchaseState>((ref) {
@@ -34,10 +35,10 @@ class InitPurchaseStream extends AsyncReduxAction<PurchaseService, PurchaseState
   }
 }
 
-class FetchPricesAndPurchasesAction extends AsyncReduxAction<PurchaseService, PurchaseState> {
+class FetchPricesAndPurchasesAction extends AsyncReduxAction<PurchaseService, PurchaseState> with GlobalActions {
   @override
   Future<PurchaseState> reduce() async {
-    if (!checkPlatformSupportPayment()) {
+    if (!global.read(capabilityReportProvider).paymentSupportedAvailable) {
       emitMessage('Platform does not support payments');
       return state;
     }

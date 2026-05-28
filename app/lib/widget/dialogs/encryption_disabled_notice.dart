@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/widget/dialogs/custom_bottom_sheet.dart';
+import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
 class EncryptionDisabledNotice extends StatelessWidget {
   const EncryptionDisabledNotice({super.key});
 
   static Future<void> open(BuildContext context) async {
-    if (checkPlatformIsDesktop()) {
+    if (context.ref.read(capabilityReportProvider).isDesktop) {
       await showDialog(
         context: context,
         builder: (_) => AlertDialog(

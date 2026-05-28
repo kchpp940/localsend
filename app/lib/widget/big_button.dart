@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:localsend_app/config/theme.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
+import 'package:refena_flutter/refena_flutter.dart';
 
 class BigButton extends StatelessWidget {
   static const double desktopWidth = 100.0;
@@ -23,6 +24,8 @@ class BigButton extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final sizingInformation = SizingInformation(MediaQuery.sizeOf(context).width);
     final buttonWidth = sizingInformation.isDesktop ? desktopWidth : mobileWidth;
+    final isDesktop = context.ref.watch(capabilityReportProvider).isDesktop;
+    final desktopPaddingFix = isDesktop ? 8.0 : 0.0;
     return SizedBox(
       width: buttonWidth,
       height: 65.0,

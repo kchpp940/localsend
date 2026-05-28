@@ -8,9 +8,9 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/pages/tabs/send_tab_vm.dart';
-import 'package:localsend_app/provider/view_model/send_progress_vm.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -20,7 +20,6 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
-import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/big_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
@@ -51,6 +50,7 @@ class SendTab extends StatelessWidget {
         final sizingInformation = SizingInformation(MediaQuery.sizeOf(context).width);
         final buttonWidth = sizingInformation.isDesktop ? BigButton.desktopWidth : BigButton.mobileWidth;
         final ref = context.ref;
+        final capability = ref.watch(capabilityReportProvider);
         return Stack(
           children: [
             ResponsiveListView(
@@ -257,7 +257,7 @@ class SendTab extends StatelessWidget {
                             style: const TextStyle(color: Colors.grey),
                             textAlign: TextAlign.center,
                           ),
-                          if (checkPlatformCanReceiveShareIntent())
+                          if (capability.shareIntent)
                             Text(
                               t.sendTab.shareIntentInfo,
                               style: const TextStyle(color: Colors.grey),
@@ -272,7 +272,7 @@ class SendTab extends StatelessWidget {
               ],
             ),
             // make the top draggable on Desktop
-            checkPlatform([TargetPlatform.macOS])
+            capability.isMacOS
                 ? SizedBox(height: 50, child: MoveWindow())
                 : SizedBox(
                     height: 0,
@@ -541,12 +541,23 @@ class _MultiSendDeviceListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final sendProgressVm = ref.watch(sendProgressVmProvider);
-    final progressData = sendProgressVm.getProgressDataByDeviceIp(device.ip);
-    final double? progress = progressData?.progress;
+    final session = ref.watch(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
+    final double? progress;
+    if (session != null) {
+      final files = session.files.values.where((f) => f.token != null);
+      final progressNotifier = ref.watch(progressProvider);
+      final currBytes = files.fold<int>(
+        0,
+        (prev, curr) => prev + ((progressNotifier.getProgress(sessionId: session.sessionId, fileId: curr.file.id) * curr.file.size).round()),
+      );
+      final totalBytes = files.fold<int>(0, (prev, curr) => prev + curr.file.size);
+      progress = totalBytes == 0 ? 0 : currBytes / totalBytes;
+    } else {
+      progress = null;
+    }
     return DeviceListTile(
       device: device,
-      info: progressData?.sessionStatus.humanString,
+      info: session?.status.humanString,
       progress: progress,
       isFavorite: isFavorite,
       nameOverride: nameOverride,

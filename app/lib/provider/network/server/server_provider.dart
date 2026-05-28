@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:common/constants.dart';
 import 'package:common/isolate.dart';
 import 'package:common/model/dto/multicast_dto.dart';
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/network/server/controller/receive_controller.dart';
 import 'package:localsend_app/provider/network/server/controller/send_controller.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
@@ -123,22 +125,34 @@ class ServerService extends Notifier<ServerState?> {
     _logger.info('Starting server...');
 
     final HttpServer httpServer;
-    if (https) {
-      final securityContext = ref.read(securityProvider);
-      httpServer = await HttpServer.bindSecure(
-        '0.0.0.0',
-        port,
-        SecurityContext()
-          ..usePrivateKeyBytes(securityContext.privateKey.codeUnits)
-          ..useCertificateChainBytes(securityContext.certificate.codeUnits),
-      );
-      _logger.info('Server started. (Port: $port, HTTPS only)');
-    } else {
-      httpServer = await HttpServer.bind(
-        '0.0.0.0',
-        port,
-      );
-      _logger.info('Server started. (Port: $port, HTTP only)');
+    try {
+      if (https) {
+        final securityContext = ref.read(securityProvider);
+        httpServer = await HttpServer.bindSecure(
+          '0.0.0.0',
+          port,
+          SecurityContext()
+            ..usePrivateKeyBytes(securityContext.privateKey.codeUnits)
+            ..useCertificateChainBytes(securityContext.certificate.codeUnits),
+        );
+        ref.notifier(capabilityReportProvider).updateHttpsServer(CapabilityResult.success());
+        _logger.info('Server started. (Port: $port, HTTPS only)');
+      } else {
+        httpServer = await HttpServer.bind(
+          '0.0.0.0',
+          port,
+        );
+        ref.notifier(capabilityReportProvider).updateHttpServer(CapabilityResult.success());
+        _logger.info('Server started. (Port: $port, HTTP only)');
+      }
+    } catch (e) {
+      _logger.warning('Server start failed', e);
+      if (https) {
+        ref.notifier(capabilityReportProvider).updateHttpsServer(CapabilityResult.failure(e.toString()));
+      } else {
+        ref.notifier(capabilityReportProvider).updateHttpServer(CapabilityResult.failure(e.toString()));
+      }
+      rethrow;
     }
 
     final server = SimpleServer.start(server: httpServer, routes: router);

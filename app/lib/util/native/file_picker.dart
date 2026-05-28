@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/apk_picker_page.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/determine_image_type.dart';
@@ -18,7 +20,6 @@ import 'package:localsend_app/util/image_converter.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
-import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/asset_picker_translated_text_delegate.dart';
 import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:localsend_app/widget/dialogs/message_input_dialog.dart';
@@ -33,6 +34,8 @@ import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 final _logger = Logger('FilePickerHelper');
 final _uriContent = UriContent();
+
+CapabilityReport get _capability => RefenaScope.defaultRef.read(capabilityReportProvider);
 
 enum FilePickerOption {
   file(Icons.description),
@@ -65,7 +68,7 @@ enum FilePickerOption {
 
   /// Returns the options for the current platform.
   static List<FilePickerOption> getOptionsForPlatform() {
-    if (checkPlatform([TargetPlatform.iOS])) {
+    if (_capability.isIOS) {
       // On iOS, picking from media is most common.
       // The file app is very limited.
       return [
@@ -75,7 +78,7 @@ enum FilePickerOption {
         FilePickerOption.file,
         FilePickerOption.folder,
       ];
-    } else if (checkPlatform([TargetPlatform.android])) {
+    } else if (_capability.isAndroid) {
       // On android, the file app is most powerful.
       // It actually also allows to pick media files.
       return [
@@ -143,7 +146,7 @@ class PickFileAction extends AsyncGlobalAction {
 }
 
 Future<void> _pickFiles(BuildContext context, Ref ref) async {
-  if (checkPlatform([TargetPlatform.android])) {
+  if (_capability.isAndroid) {
     // On android, the files are copied to the cache which takes some time.
     // ignore: unawaited_futures
     showDialog(
@@ -153,7 +156,7 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     );
   }
   try {
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    if (_capability.isAndroid) {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
         await ref
@@ -193,9 +196,13 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickFolder(BuildContext context, Ref ref) async {
-  if (checkPlatform([TargetPlatform.android])) {
+  if (_capability.isAndroid) {
     try {
-      await Permission.storage.request();
+      final result = await Permission.storage.request();
+      _logger.info('storage permission: $result');
+      ref.notifier(capabilityReportProvider).updateFileSystemPermission(
+        CapabilityResult(available: result.isGranted, data: result),
+      );
     } catch (e) {
       _logger.warning('Failed to request storage permission', e);
     }
@@ -213,7 +220,7 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   );
   await sleepAsync(200); // Wait for the dialog to be shown
   try {
-    if (defaultTargetPlatform == TargetPlatform.android && (ref.read(deviceInfoProvider).androidSdkInt ?? 0) >= android_channel.contentUriMinSdk) {
+    if (_capability.isAndroid && (ref.read(deviceInfoProvider).androidSdkInt ?? 0) >= android_channel.contentUriMinSdk) {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
@@ -242,7 +249,7 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickMedia(BuildContext context, Ref ref) async {
-  if (checkPlatform([TargetPlatform.android])) {
+  if (_capability.isAndroid) {
     await PhotoManager.requestPermissionExtend(
       requestOption: const PermissionRequestOption(
         androidPermission: AndroidPermission(

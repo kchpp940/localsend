@@ -17,6 +17,7 @@ import 'package:common/model/session_status.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
@@ -24,6 +25,7 @@ import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_page.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
@@ -41,6 +43,8 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_saver.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:gal/gal.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/util/rust.dart';
 import 'package:localsend_app/util/simple_server.dart';
@@ -229,6 +233,7 @@ class ReceiveController {
     _logger.info('Destination Directory: $destinationDir');
 
     final streamController = StreamController<Map<String, String>?>();
+    final capability = server.ref.read(capabilityReportProvider);
     server.setState(
       (oldState) => oldState?.copyWith(
         session: ReceiveSessionState(
@@ -252,7 +257,7 @@ class ReceiveController {
           endTime: null,
           destinationDirectory: destinationDir,
           cacheDirectory: cacheDir,
-          saveToGallery: checkPlatformWithGallery() && settings.saveToGallery && dto.files.values.every((f) => !f.fileName.contains('/')),
+          saveToGallery: capability.galleryAccess && settings.saveToGallery && dto.files.values.every((f) => !f.fileName.contains('/')),
           createdDirectories: {},
           responseHandler: streamController,
         ),
@@ -274,7 +279,7 @@ class ReceiveController {
         for (final f in dto.files.values) f.id: f.fileName,
       };
     } else {
-      if (checkPlatformHasTray() && (await windowManager.isMinimized() || !(await windowManager.isVisible()) || !(await windowManager.isFocused()))) {
+      if (capability.trayAvailable && (await windowManager.isMinimized() || !(await windowManager.isVisible()) || !(await windowManager.isFocused()))) {
         await showFromTray();
       }
 
@@ -407,18 +412,24 @@ class ReceiveController {
       for (final file in server.getState().session!.files.values.where((f) => f.token != null)) file.file.id: file.token,
     };
 
-    if (checkPlatform([TargetPlatform.android, TargetPlatform.iOS])) {
-      if (checkPlatform([TargetPlatform.android]) && !server.getState().session!.destinationDirectory.startsWith('/storage/emulated/0/Download')) {
+    if (capability.isAndroid || capability.isIOS) {
+      if (capability.isAndroid && !server.getState().session!.destinationDirectory.startsWith('/storage/emulated/0/Download')) {
         // Android requires more permission to save files outside of the Download directory
         try {
           final result = await Permission.storage.request();
           _logger.info('storage permission: $result');
+          ref.notifier(capabilityReportProvider).updateFileSystemPermission(
+            CapabilityResult(available: result.isGranted, data: result),
+          );
         } catch (e) {
           _logger.warning('Could not request storage permission', e);
         }
       }
       try {
-        await Permission.storage.request();
+        final result = await Permission.storage.request();
+        ref.notifier(capabilityReportProvider).updateFileSystemPermission(
+          CapabilityResult(available: result.isGranted, data: result),
+        );
       } catch (e) {
         _logger.warning('Could not request storage permission', e);
       }
@@ -571,6 +582,14 @@ class ReceiveController {
         ),
       );
       _logger.severe('Failed to save file', e, st);
+      if (e is GalException) {
+        try {
+          final status = await Permission.storage.status;
+          ref.notifier(capabilityReportProvider).updateFileSystemPermission(
+            CapabilityResult(available: status.isGranted, data: status, error: e.toString()),
+          );
+        } catch (_) {}
+      }
     }
 
     server.ref
@@ -719,7 +738,7 @@ class ReceiveController {
     required String showToken,
   }) async {
     final senderToken = request.uri.queryParameters['token'];
-    if (senderToken == showToken && checkPlatformIsDesktop()) {
+    if (senderToken == showToken && server.ref.read(capabilityReportProvider).isDesktop) {
       // ignore: unawaited_futures
       showFromTray().catchError((e) {
         // don't wait for it

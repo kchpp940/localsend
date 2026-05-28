@@ -4,7 +4,9 @@ import 'dart:ui';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/model/capability_report.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
+import 'package:refena_flutter/refena_flutter.dart';
 
 class CustomBackButton extends StatelessWidget {
   final Color? color;
@@ -31,7 +33,8 @@ PreferredSizeWidget basicLocalSendAppbar(String title) {
   // Creates a very simple new appBar to support bitsdojo_windows on mac and make them draggable
   // if you want have more items on here for a specific page, make sure to add it here as an option
   // so that mac users can still appreciate this near native new design
-  return checkPlatform([TargetPlatform.macOS])
+  final isMacOS = RefenaScope.defaultRef.read(capabilityReportProvider).isMacOS;
+  return isMacOS
       ? PreferredSize(
           preferredSize: const Size.fromHeight(kToolbarHeight),
           child: ClipRRect(

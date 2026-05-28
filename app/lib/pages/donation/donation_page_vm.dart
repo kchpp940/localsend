@@ -1,8 +1,9 @@
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/state/purchase_state.dart';
 // [FOSS_REMOVE_START]
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/purchase_provider.dart';
 // [FOSS_REMOVE_END]
-import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class DonationPageVm {
@@ -27,7 +28,7 @@ class DonationPageVm {
 final donationPageVmProvider = ViewProvider<DonationPageVm>((ref) {
   final state = ref.watch(purchaseProvider);
   return DonationPageVm(
-    platformSupportPayment: checkPlatformSupportPayment(),
+    platformSupportPayment: ref.watch(capabilityReportProvider).paymentSupportedAvailable,
     prices: state.prices,
     purchased: state.purchases,
     pending: state.pending,

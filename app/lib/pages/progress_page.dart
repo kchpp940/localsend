@@ -9,8 +9,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
-import 'package:localsend_app/provider/view_model/send_progress_vm.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
@@ -27,7 +28,6 @@ import 'package:localsend_app/widget/custom_progress_bar.dart';
 import 'package:localsend_app/widget/dialogs/cancel_session_dialog.dart';
 import 'package:localsend_app/widget/dialogs/error_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
-import 'package:localsend_app/widget/watcher/taskbar_progress_watcher.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -75,12 +75,9 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
       // Periodically call WakelockPlus.enable() to keep the screen awake
       _wakelockPlusTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
-        final receiveSession = ref.read(serverProvider)?.session;
-        final sendProgressVm = ref.read(sendProgressVmProvider);
-        final sendProgressData = sendProgressVm.getProgressData(widget.sessionId);
         final finished =
-            receiveSession?.files.values.map((e) => e.status).isFinishedOrSkipped ??
-            sendProgressData?.isFinished ??
+            ref.read(serverProvider)?.session?.files.values.map((e) => e.status).isFinishedOrSkipped ??
+            ref.read(sendProvider)[widget.sessionId]?.files.values.map((e) => e.status).isFinishedOrSkipped ??
             true;
         if (finished) {
           timer.cancel();
@@ -96,12 +93,9 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
       if (ref.read(settingsProvider).autoFinish) {
         _finishTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-          final receiveSession = ref.read(serverProvider)?.session;
-          final sendProgressVm = ref.read(sendProgressVmProvider);
-          final sendProgressData = sendProgressVm.getProgressData(widget.sessionId);
           final finished =
-              receiveSession?.files.values.map((e) => e.status).isFinishedOrSkipped ??
-              sendProgressData?.isFinished ??
+              ref.read(serverProvider)?.session?.files.values.map((e) => e.status).isFinishedOrSkipped ??
+              ref.read(sendProvider)[widget.sessionId]?.files.values.map((e) => e.status).isFinishedOrSkipped ??
               true;
           if (finished) {
             if (_finishCounter == 1) {
@@ -180,10 +174,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     super.dispose();
     _finishTimer?.cancel();
     _wakelockPlusTimer?.cancel();
-    final receiveSession = ref.read(serverProvider)?.session;
-    if (receiveSession != null) {
-      TaskbarHelper.clearProgressBar(); // ignore: discarded_futures
-    }
+    TaskbarHelper.clearProgressBar(); // ignore: discarded_futures
     try {
       WakelockPlus.disable(); // ignore: discarded_futures
     } catch (_) {}
@@ -191,8 +182,12 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
   @override
   Widget build(BuildContext context) {
+    final capability = ref.watch(capabilityReportProvider);
     final progressNotifier = ref.watch(progressProvider);
-    final sendProgressVm = ref.watch(sendProgressVmProvider);
+    final currBytes = _files.fold<int>(
+      0,
+      (prev, curr) => prev + ((progressNotifier.getProgress(sessionId: widget.sessionId, fileId: curr.id) * curr.size).round()),
+    );
 
     final receiveSession = ref.watch(serverProvider.select((s) => s?.session));
     final sendSession = ref.watch(sendProvider)[widget.sessionId];
@@ -205,70 +200,35 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       );
     }
 
-    final SendProgressData? sendProgressData = sendSession != null
-        ? sendProgressVm.getProgressData(widget.sessionId)
-        : null;
+    final status = commonSessionState.status;
 
-    final int currBytes;
-    final int totalBytes;
-    final SessionStatus status;
-    final Map<String, FileStatus> fileStatusMap;
-    final int finishedCount;
-    final int? speedInBytes;
-    final String? remainingTime;
-    final String? errorMessage;
-
-    if (sendProgressData != null) {
-      currBytes = sendProgressData.currBytes;
-      totalBytes = sendProgressData.totalBytes;
-      status = sendProgressData.sessionStatus;
-      fileStatusMap = sendProgressData.fileStatusMap;
-      finishedCount = sendProgressData.finishedCount;
-      speedInBytes = sendProgressData.speedInBytes;
-      if (sendProgressData.remainingTime != null) {
-        _remainingTime = sendProgressData.remainingTime;
-      }
-      remainingTime = _remainingTime;
-      errorMessage = sendProgressData.errorMessage;
-    } else {
-      currBytes = _files.fold<int>(
-        0,
-        (prev, curr) => prev + ((progressNotifier.getProgress(sessionId: widget.sessionId, fileId: curr.id) * curr.size).round()),
-      );
-      totalBytes = _totalBytes;
-      status = commonSessionState.status;
-      fileStatusMap = receiveSession!.files.map((k, f) => MapEntry(k, f.status));
-      finishedCount = fileStatusMap.values.where((s) => s == FileStatus.finished).length;
-
-      final startTime = commonSessionState.startTime;
-      final endTime = commonSessionState.endTime;
-      if (startTime != null && currBytes >= 500 * 1024) {
-        speedInBytes = getFileSpeed(start: startTime, end: endTime ?? DateTime.now().millisecondsSinceEpoch, bytes: currBytes);
-
-        final now = DateTime.now().millisecondsSinceEpoch;
-        if (now - _lastRemainingTimeUpdate >= 1000) {
-          _remainingTime = getRemainingTime(bytesPerSeconds: speedInBytes, remainingBytes: totalBytes - currBytes);
-          _lastRemainingTimeUpdate = now;
-        }
-      } else {
-        speedInBytes = null;
-      }
-      remainingTime = _remainingTime;
-      errorMessage = null;
-
-      if (status == SessionStatus.sending) {
-        // ignore: discarded_futures
-        TaskbarHelper.setProgressBar(currBytes, totalBytes);
-      } else if (status != _lastStatus) {
-        _lastStatus = status;
-        // ignore: discarded_futures
-        TaskbarHelper.visualizeStatus(status);
-      }
+    if (status == SessionStatus.sending) {
+      // ignore: discarded_futures
+      TaskbarHelper.setProgressBar(currBytes, _totalBytes);
+    } else if (status != _lastStatus) {
+      _lastStatus = status;
+      // ignore: discarded_futures
+      TaskbarHelper.visualizeStatus(status);
     }
 
     final title = receiveSession != null ? t.progressPage.titleReceiving : t.progressPage.titleSending;
     final startTime = commonSessionState.startTime;
     final endTime = commonSessionState.endTime;
+    final int? speedInBytes;
+    if (startTime != null && currBytes >= 500 * 1024) {
+      speedInBytes = getFileSpeed(start: startTime, end: endTime ?? DateTime.now().millisecondsSinceEpoch, bytes: currBytes);
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastRemainingTimeUpdate >= 1000) {
+        _remainingTime = getRemainingTime(bytesPerSeconds: speedInBytes, remainingBytes: _totalBytes - currBytes);
+        _lastRemainingTimeUpdate = now;
+      }
+    } else {
+      speedInBytes = null;
+    }
+
+    final fileStatusMap = receiveSession?.files.map((k, f) => MapEntry(k, f.status)) ?? sendSession!.files.map((k, f) => MapEntry(k, f.status));
+    final finishedCount = fileStatusMap.values.where((s) => s == FileStatus.finished).length;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, result) {
@@ -280,13 +240,11 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
         _exit(closeSession: widget.closeSessionOnClose);
       },
       canPop: false,
-      child: TaskbarProgressWatcher(
-        sessionId: sendSession != null ? widget.sessionId : null,
-        child: Scaffold(
-          appBar: widget.showAppBar ? basicLocalSendAppbar(title) : null,
-          body: Stack(
-            children: [
-              ListView.builder(
+      child: Scaffold(
+        appBar: widget.showAppBar ? basicLocalSendAppbar(title) : null,
+        body: Stack(
+          children: [
+            ListView.builder(
               padding: EdgeInsets.only(
                 top: MediaQuery.of(context).padding.top + 20,
                 bottom: 150 + getNavBarPadding(context),
@@ -307,7 +265,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(title, style: Theme.of(context).textTheme.titleLarge),
-                        if (checkPlatformWithFileSystem() && receiveSession != null)
+                        if (capability.fileSystemAccess && receiveSession != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: Text.rich(
@@ -320,9 +278,9 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                   TextSpan(
                                     text: receiveSession.destinationDirectory,
                                     style: TextStyle(
-                                      color: checkPlatform([TargetPlatform.iOS]) ? Colors.grey : Theme.of(context).colorScheme.primary,
+                                      color: capability.isIOS ? Colors.grey : Theme.of(context).colorScheme.primary,
                                     ),
-                                    recognizer: checkPlatform([TargetPlatform.iOS])
+                                    recognizer: capability.isIOS
                                         ? null
                                         : (TapGestureRecognizer()
                                             ..onTap = () async {
@@ -340,6 +298,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
                 if (index == 1) {
                   // error card
+                  final errorMessage = sendSession?.errorMessage;
                   if (errorMessage == null) {
                     return Container();
                   }
@@ -362,15 +321,13 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                   filePath = null;
                 }
 
-                final String? fileErrorMessage;
+                final String? errorMessage;
                 if (receiveSession != null) {
-                  fileErrorMessage = receiveSession.files[file.id]!.errorMessage;
-                } else if (sendProgressData != null) {
-                  fileErrorMessage = sendProgressData.getFileErrorMessage(file.id);
+                  errorMessage = receiveSession.files[file.id]!.errorMessage;
                 } else if (sendSession != null) {
-                  fileErrorMessage = sendSession.files[file.id]!.errorMessage;
+                  errorMessage = sendSession.files[file.id]!.errorMessage;
                 } else {
-                  fileErrorMessage = null;
+                  errorMessage = null;
                 }
 
                 final Uint8List? thumbnail;
@@ -424,9 +381,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                 Padding(
                                   padding: const EdgeInsets.only(top: 5),
                                   child: CustomProgressBar(
-                                    progress: sendProgressData != null
-                                        ? sendProgressVm.getFileProgress(sendProgressData.sessionId, file.id)
-                                        : progressNotifier.getProgress(sessionId: widget.sessionId, fileId: file.id),
+                                    progress: progressNotifier.getProgress(sessionId: widget.sessionId, fileId: file.id),
                                   ),
                                 )
                               else
@@ -438,13 +393,13 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                         style: TextStyle(color: fileStatus.getColor(context), height: 1),
                                       ),
                                     ),
-                                    if (fileErrorMessage != null) ...[
+                                    if (errorMessage != null) ...[
                                       const SizedBox(width: 5),
                                       InkWell(
                                         onTap: () async {
                                           await showDialog(
                                             context: context,
-                                            builder: (_) => ErrorDialog(error: fileErrorMessage!),
+                                            builder: (_) => ErrorDialog(error: errorMessage!),
                                           );
                                         },
                                         child: Padding(
@@ -498,7 +453,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                           ),
                           const SizedBox(height: 5),
                           TweenAnimationBuilder(
-                            tween: Tween<double>(begin: 0, end: totalBytes == 0 ? 0 : currBytes / totalBytes),
+                            tween: Tween<double>(begin: 0, end: _totalBytes == 0 ? 0 : currBytes / _totalBytes),
                             duration: const Duration(milliseconds: 200),
                             curve: Curves.easeOut,
                             builder: (context, value, child) {
@@ -527,7 +482,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                   Text(
                                     t.progressPage.total.size(
                                       curr: currBytes.asReadableFileSize,
-                                      n: totalBytes == double.maxFinite.toInt() ? '-' : totalBytes.asReadableFileSize,
+                                      n: _totalBytes == double.maxFinite.toInt() ? '-' : _totalBytes.asReadableFileSize,
                                     ),
                                   ),
                                   if (speedInBytes != null)
@@ -573,7 +528,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 ),
               ),
             ),
-            checkPlatform([TargetPlatform.macOS])
+            capability.isMacOS
                 ? Positioned(
                     top: 0,
                     left: 0,
@@ -584,7 +539,6 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 : SizedBox(),
           ],
         ),
-      ),
       ),
     );
   }

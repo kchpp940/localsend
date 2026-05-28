@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/pages/receive_options_page.dart';
+import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -91,6 +93,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
         unawaited(TaskbarHelper.clearProgressBar());
       },
       builder: (context, vm) {
+        final capability = ref.watch(capabilityReportProvider);
         return PopScope(
           onPopInvokedWithResult: (didPop, result) {
             if (didPop) {
@@ -203,7 +206,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                 unawaited(
                                                   Clipboard.setData(ClipboardData(text: vm.message!)),
                                                 );
-                                                if (checkPlatformIsDesktop()) {
+                                                if (capability.isDesktop) {
                                                   context.showSnackBar(t.general.copiedToClipboard);
                                                 }
                                                 vm.onAccept();
