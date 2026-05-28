@@ -1,7 +1,6 @@
 import 'package:flutter/scheduler.dart';
-import 'package:localsend_app/model/capability_report.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
@@ -29,8 +28,7 @@ final animationProvider = ViewProvider<bool>((ref) {
 
 void setDefaultRouteTransition() {
   // use the "slide" transition for desktop
-  final isDesktop = RefenaScope.defaultRef.read(capabilityReportProvider).isDesktop;
-  if (isDesktop) {
+  if (checkPlatformIsDesktop()) {
     Routerino.transition = RouterinoTransition.cupertino;
   } else {
     Routerino.transition = RouterinoTransition.material;

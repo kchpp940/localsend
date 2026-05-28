@@ -6,12 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -73,7 +71,6 @@ class _HomePageState extends State<HomePage> with Refena {
   Widget build(BuildContext context) {
     Translations.of(context); // rebuild on locale change
     final vm = context.watch(homePageControllerProvider);
-    final capability = ref.watch(capabilityReportProvider);
 
     return DropTarget(
       onDragEntered: (_) {
@@ -119,7 +116,7 @@ class _HomePageState extends State<HomePage> with Refena {
                         leading: sizingInformation.isDesktop
                             ? Column(
                                 children: [
-                                  capability.isMacOS
+                                  checkPlatform([TargetPlatform.macOS])
                                       ? // considered adding some extra space so it looks more natural
                                         SizedBox(height: 40)
                                       : SizedBox(height: 20),
@@ -131,7 +128,7 @@ class _HomePageState extends State<HomePage> with Refena {
                                   SizedBox(height: 20),
                                 ],
                               )
-                            : capability.isMacOS
+                            : checkPlatform([TargetPlatform.macOS])
                             ? SizedBox(
                                 height: 20,
                               )

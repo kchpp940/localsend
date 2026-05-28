@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/pages/receive_page.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/util/file_size_helper.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
@@ -23,7 +22,6 @@ class ReceiveOptionsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final capability = ref.watch(capabilityReportProvider);
     final receiveSession = ref.watch(serverProvider.select((s) => s?.session));
     if (receiveSession == null) {
       return Scaffold(
@@ -42,7 +40,7 @@ class ReceiveOptionsPage extends StatelessWidget {
           Row(
             children: [
               Text(t.receiveOptionsPage.destination, style: Theme.of(context).textTheme.titleLarge),
-              if (capability.fileSystemAccess)
+              if (checkPlatformWithFileSystem())
                 Padding(
                   padding: const EdgeInsets.only(left: 10),
                   child: CustomIconButton(
@@ -58,8 +56,8 @@ class ReceiveOptionsPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 5),
-          Text(capability.fileSystemAccess ? receiveSession.destinationDirectory : t.receiveOptionsPage.appDirectory),
-          if (capability.galleryAccess)
+          Text(checkPlatformWithFileSystem() ? receiveSession.destinationDirectory : t.receiveOptionsPage.appDirectory),
+          if (checkPlatformWithGallery())
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

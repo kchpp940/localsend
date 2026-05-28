@@ -17,12 +17,9 @@ import 'package:localsend_app/config/refena.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
-import 'package:localsend_app/model/capability_report.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
@@ -90,11 +87,8 @@ Future<RefenaContainer> preInit(List<String> args) async {
 
   await initI18n();
 
-  // Probe all platform capabilities once at startup
-  final capabilityReport = await CapabilityReport.probe(persistenceService);
-
   bool startHidden = false;
-  if (capabilityReport.isDesktop) {
+  if (checkPlatformIsDesktop()) {
     // Check if this app is already open and let it "show up".
     // If this is the case, then exit the current instance.
 
@@ -120,7 +114,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
 
     // initialize tray AFTER i18n has been initialized
     try {
-      await initTray(capabilityReport);
+      await initTray();
     } catch (e) {
       _logger.warning('Initializing tray failed: $e');
     }
@@ -131,7 +125,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
     if (args.contains(startHiddenFlag)) {
       // keep this app hidden
       startHidden = true;
-    } else if (capabilityReport.isMacOS) {
+    } else if (defaultTargetPlatform == TargetPlatform.macOS) {
       startHidden = await isLaunchedAsLoginItem() && await getLaunchAtLoginMinimized();
     }
 
@@ -143,7 +137,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
       }
     });
 
-    if (capabilityReport.isMacOS) {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
       await setupStatusBar();
     }
   }
@@ -159,7 +153,6 @@ Future<RefenaContainer> preInit(List<String> args) async {
       tvProvider.overrideWithValue(await checkIfTv()),
       dynamicColorsProvider.overrideWithValue(dynamicColors),
       sleepProvider.overrideWithInitialState((ref) => startHidden),
-      capabilityReportProvider.overrideWithNotifier((ref) => CapabilityReportService(capabilityReport)),
     ],
     platformHint: RefenaScope.getPlatformHint(), // help Refena know the correct platform
   );
@@ -210,9 +203,7 @@ StreamSubscription? _sharedMediaSubscription;
 Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   await updateSystemOverlayStyle(context);
 
-  final capability = ref.read(capabilityReportProvider);
-
-  if (capability.isAndroid) {
+  if (checkPlatform([TargetPlatform.android])) {
     try {
       await FlutterDisplayMode.setHighRefreshRate();
     } catch (e) {
@@ -236,24 +227,8 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
   ref.redux(signalingProvider).dispatch(SetupSignalingConnection());
 
-  if (capability.isAndroid || capability.isIOS) {
-    try {
-      PermissionStatus status;
-      try {
-        status = await Permission.notification.request();
-      } catch (_) {
-        status = await Permission.notification.status;
-      }
-      ref.notifier(capabilityReportProvider).updateNotificationPermission(
-        CapabilityResult(available: status.isGranted, data: status),
-      );
-    } catch (e) {
-      _logger.warning('Notification permission request failed', e);
-    }
-  }
-
   if (appStart) {
-    if (capability.isMacOS) {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
       // handle dropped files
       pendingFilesStream.listen((files) async {
         await ref.global.dispatchAsync(
@@ -284,7 +259,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
   bool hasInitialShare = false;
 
-  if (capability.shareIntentAvailable) {
+  if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
 
     if (appStart) {
@@ -310,14 +285,14 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     });
   }
 
-  if (appStart && !hasInitialShare && (capability.galleryAccessAvailable || capability.shareIntentAvailable)) {
+  if (appStart && !hasInitialShare && (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
     // Clear cache on every app start.
     // If we received a share intent, then don't clear it, otherwise the shared file will be lost.
     ref.global.dispatchAsync(ClearCacheAction()); // ignore: unawaited_futures
   }
 
   // [FOSS_REMOVE_START]
-  if (capability.paymentSupportedAvailable) {
+  if (checkPlatformSupportPayment()) {
     // ignore: unawaited_futures
     ref.redux(purchaseProvider).dispatchAsync(InitPurchaseStream());
   }

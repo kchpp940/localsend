@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/dialogs/custom_bottom_sheet.dart';
-import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
 class QuickSaveFromFavoritesNotice extends StatelessWidget {
   const QuickSaveFromFavoritesNotice({super.key});
 
   static Future<void> open(BuildContext context) async {
-    if (context.ref.read(capabilityReportProvider).isDesktop) {
+    if (checkPlatformIsDesktop()) {
       await showDialog(
         context: context,
         builder: (_) => AlertDialog(

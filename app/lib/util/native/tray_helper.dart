@@ -4,9 +4,8 @@ import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:tray_manager/tray_manager.dart' as tm;
@@ -19,17 +18,17 @@ enum TrayEntry {
   close,
 }
 
-Future<void> initTray(CapabilityReport capability) async {
-  if (!capability.trayAvailable) {
+Future<void> initTray() async {
+  if (!checkPlatformHasTray()) {
     return;
   }
   try {
-    if (capability.isWindows) {
+    if (checkPlatform([TargetPlatform.windows])) {
       await tm.trayManager.setIcon(Assets.img.logo);
-    } else if (capability.isMacOS) {
+    } else if (checkPlatform([TargetPlatform.macOS])) {
       // The menu bar icon will created in AppDelegate.swift
       return;
-    } else if (capability.isLinux) {
+    } else if (checkPlatform([TargetPlatform.linux])) {
       String icon;
       if (await File('/.flatpak-info').exists()) {
         // Icon for Flatpak, which must exist in /app/share/icons/hicolor/*x*/apps.
@@ -50,13 +49,13 @@ Future<void> initTray(CapabilityReport capability) async {
       ),
       tm.MenuItem(
         key: TrayEntry.close.name,
-        label: capability.isWindows ? t.tray.closeWindows : t.tray.close,
+        label: defaultTargetPlatform == TargetPlatform.windows ? t.tray.closeWindows : t.tray.close,
       ),
     ];
     await tm.trayManager.setContextMenu(tm.Menu(items: items));
     // No Linux implementation for setToolTip available as of tray_manager 0.2.2
     // https://pub.dev/packages/tray_manager#api
-    if (!capability.isLinux) {
+    if (!checkPlatform([TargetPlatform.linux])) {
       await tm.trayManager.setToolTip(t.appName);
     }
   } catch (e) {
@@ -66,8 +65,7 @@ Future<void> initTray(CapabilityReport capability) async {
 
 Future<void> hideToTray() async {
   await windowManager.hide();
-  final capability = RefenaScope.defaultRef.read(capabilityReportProvider);
-  if (capability.isMacOS) {
+  if (checkPlatform([TargetPlatform.macOS])) {
     // This will crash on Windows
     // https://github.com/localsend/localsend/issues/32
     await windowManager.setSkipTaskbar(true);
@@ -84,8 +82,7 @@ Future<void> hideToTray() async {
 Future<void> showFromTray() async {
   await windowManager.show();
   await windowManager.focus();
-  final capability = RefenaScope.defaultRef.read(capabilityReportProvider);
-  if (capability.isMacOS) {
+  if (checkPlatform([TargetPlatform.macOS])) {
     // This will crash on Windows
     // https://github.com/localsend/localsend/issues/32
     await windowManager.setSkipTaskbar(false);
@@ -101,8 +98,7 @@ Future<void> showFromTray() async {
 }
 
 Future<void> destroyTray() async {
-  final capability = RefenaScope.defaultRef.read(capabilityReportProvider);
-  if (!capability.isLinux) {
+  if (!checkPlatform([TargetPlatform.linux])) {
     await tm.trayManager.destroy();
   }
 }

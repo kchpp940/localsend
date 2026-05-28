@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -171,7 +169,7 @@ class _WebSendPageState extends State<WebSendPage> with Refena {
                                 InkWell(
                                   onTap: () async {
                                     await Clipboard.setData(ClipboardData(text: url));
-                                    if (context.mounted && context.ref.read(capabilityReportProvider).isDesktop) {
+                                    if (context.mounted && checkPlatformIsDesktop()) {
                                       context.showSnackBar(t.general.copiedToClipboard);
                                     }
                                   },

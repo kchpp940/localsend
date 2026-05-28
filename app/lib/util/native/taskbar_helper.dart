@@ -1,15 +1,14 @@
 import 'package:common/model/session_status.dart';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
-import 'package:refena_flutter/refena_flutter.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
 enum TaskbarIcon { regular, error, success }
 
 class TaskbarHelper {
-  static bool get _isWindows => RefenaScope.defaultRef.read(capabilityReportProvider).isWindows;
-  static bool get _isMacos => RefenaScope.defaultRef.read(capabilityReportProvider).isMacOS;
+  static final _isWindows = checkPlatform([TargetPlatform.windows]);
+  static final _isMacos = checkPlatform([TargetPlatform.macOS]);
 
   static Future<void> clearProgressBar() async {
     if (_isWindows) {

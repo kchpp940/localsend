@@ -14,14 +14,13 @@ import 'package:localsend_app/pages/donation/donation_page.dart';
 import 'package:localsend_app/pages/language_page.dart';
 import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
-import 'package:localsend_app/model/capability_report.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/dialogs/encryption_disabled_notice.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
@@ -45,7 +44,6 @@ class SettingsTab extends StatelessWidget {
       provider: (ref) => settingsTabControllerProvider,
       builder: (context, vm) {
         final ref = context.ref;
-        final capability = ref.watch(capabilityReportProvider);
         return Stack(
           children: [
             Padding(
@@ -92,11 +90,11 @@ class SettingsTab extends StatelessWidget {
                         buttonLabel: vm.settings.locale?.humanName ?? t.settingsTab.general.languageOptions.system,
                         onTap: () => vm.onTapLanguage(context),
                       ),
-                      if (capability.isDesktop) ...[
+                      if (checkPlatformIsDesktop()) ...[
                         /// Wayland does window position handling, so there's no need for it. See [https://github.com/localsend/localsend/issues/544]
-                        if (vm.advanced && !capability.isWayland)
+                        if (vm.advanced && checkPlatformIsNotWaylandDesktop())
                           _BooleanEntry(
-                            label: capability.isWindows
+                            label: defaultTargetPlatform == TargetPlatform.windows
                                 ? t.settingsTab.general.saveWindowPlacementWindows
                                 : t.settingsTab.general.saveWindowPlacement,
                             value: vm.settings.saveWindowPlacement,
@@ -104,7 +102,7 @@ class SettingsTab extends StatelessWidget {
                               await ref.notifier(settingsProvider).setSaveWindowPlacement(b);
                             },
                           ),
-                        if (capability.trayAvailable) ...[
+                        if (checkPlatformHasTray()) ...[
                           _BooleanEntry(
                             label: t.settingsTab.general.minimizeToTray,
                             value: vm.settings.minimizeToTray,
@@ -113,7 +111,7 @@ class SettingsTab extends StatelessWidget {
                             },
                           ),
                         ],
-                        if (capability.isDesktop) ...[
+                        if (checkPlatformIsDesktop()) ...[
                           _BooleanEntry(
                             label: t.settingsTab.general.launchAtStartup,
                             value: vm.autoStart,
@@ -134,7 +132,7 @@ class SettingsTab extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if (vm.advanced && capability.isWindows) ...[
+                        if (vm.advanced && checkPlatform([TargetPlatform.windows])) ...[
                           _BooleanEntry(
                             label: t.settingsTab.general.showInContextMenu,
                             value: vm.showInContextMenu,
@@ -198,7 +196,7 @@ class SettingsTab extends StatelessWidget {
                           }
                         },
                       ),
-                      if (capability.fileSystemAccess)
+                      if (checkPlatformWithFileSystem())
                         _SettingsEntry(
                           label: t.settingsTab.receive.destination,
                           child: TextButton(
@@ -210,7 +208,7 @@ class SettingsTab extends StatelessWidget {
                             onPressed: () async {
                               if (vm.settings.destination != null) {
                                 await ref.notifier(settingsProvider).setDestination(null);
-                                if (capability.isMacOS) {
+                                if (defaultTargetPlatform == TargetPlatform.macOS) {
                                   await removeExistingDestinationAccess();
                                 }
                                 return;
@@ -218,7 +216,7 @@ class SettingsTab extends StatelessWidget {
 
                               final directory = await pickDirectoryPath();
                               if (directory != null) {
-                                if (capability.isMacOS) {
+                                if (defaultTargetPlatform == TargetPlatform.macOS) {
                                   await persistDestinationFolderAccess(directory);
                                 }
                                 await ref.notifier(settingsProvider).setDestination(directory);
@@ -230,7 +228,7 @@ class SettingsTab extends StatelessWidget {
                             ),
                           ),
                         ),
-                      if (capability.galleryAccess)
+                      if (checkPlatformWithGallery())
                         _BooleanEntry(
                           label: t.settingsTab.receive.saveToGallery,
                           value: vm.settings.saveToGallery,
@@ -356,7 +354,7 @@ class SettingsTab extends StatelessWidget {
                               child: IconButton(
                                 onPressed: () async {
                                   final String newAlias;
-                                  if (capability.isMacOS) {
+                                  if (Platform.isMacOS) {
                                     final result = await Process.run('scutil', ['--get', 'ComputerName']);
                                     newAlias = result.stdout.toString().trim();
                                   } else {
@@ -518,7 +516,7 @@ class SettingsTab extends StatelessWidget {
                           );
                         },
                       ),
-                      if (capability.isIOS || capability.isMacOS)
+                      if (checkPlatform([TargetPlatform.iOS, TargetPlatform.macOS]))
                         _ButtonEntry(
                           label: t.settingsTab.other.termsOfUse,
                           buttonLabel: t.general.open,

@@ -2,9 +2,8 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
-import 'package:refena_flutter/refena_flutter.dart';
 import 'package:tray_manager/tray_manager.dart';
 
 class TrayWatcher extends StatefulWidget {
@@ -16,7 +15,7 @@ class TrayWatcher extends StatefulWidget {
   State<TrayWatcher> createState() => _TrayWatcherState();
 }
 
-class _TrayWatcherState extends State<TrayWatcher> with TrayListener, Refena {
+class _TrayWatcherState extends State<TrayWatcher> with TrayListener {
   @override
   Widget build(BuildContext context) {
     return widget.child;
@@ -36,8 +35,7 @@ class _TrayWatcherState extends State<TrayWatcher> with TrayListener, Refena {
 
   @override
   void onTrayIconMouseDown() async {
-    final capability = ref.read(capabilityReportProvider);
-    if (capability.isMacOS) {
+    if (checkPlatform([TargetPlatform.macOS])) {
       await trayManager.popUpContextMenu();
     } else {
       await showFromTray();

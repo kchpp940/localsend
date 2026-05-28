@@ -9,9 +9,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
@@ -182,7 +180,6 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
   @override
   Widget build(BuildContext context) {
-    final capability = ref.watch(capabilityReportProvider);
     final progressNotifier = ref.watch(progressProvider);
     final currBytes = _files.fold<int>(
       0,
@@ -265,7 +262,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(title, style: Theme.of(context).textTheme.titleLarge),
-                        if (capability.fileSystemAccess && receiveSession != null)
+                        if (checkPlatformWithFileSystem() && receiveSession != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: Text.rich(
@@ -278,9 +275,9 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                   TextSpan(
                                     text: receiveSession.destinationDirectory,
                                     style: TextStyle(
-                                      color: capability.isIOS ? Colors.grey : Theme.of(context).colorScheme.primary,
+                                      color: checkPlatform([TargetPlatform.iOS]) ? Colors.grey : Theme.of(context).colorScheme.primary,
                                     ),
-                                    recognizer: capability.isIOS
+                                    recognizer: checkPlatform([TargetPlatform.iOS])
                                         ? null
                                         : (TapGestureRecognizer()
                                             ..onTap = () async {
@@ -528,7 +525,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 ),
               ),
             ),
-            capability.isMacOS
+            checkPlatform([TargetPlatform.macOS])
                 ? Positioned(
                     top: 0,
                     left: 0,

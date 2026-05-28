@@ -6,8 +6,8 @@ import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/pages/tabs/receive_tab_vm.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
 import 'package:localsend_app/util/ip_helper.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/animations/initial_fade_transition.dart';
 import 'package:localsend_app/widget/column_list_view.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
@@ -29,11 +29,10 @@ class ReceiveTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch(receiveTabVmProvider);
-    final capability = context.ref.watch(capabilityReportProvider);
 
     return Stack(
       children: [
-        capability.isMacOS
+        checkPlatform([TargetPlatform.macOS])
             ? SizedBox(height: 50, child: MoveWindow())
             : SizedBox(height: 0, width: 0), // makes the top part that's not occupied by another widget draggable
         Center(

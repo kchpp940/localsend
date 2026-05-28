@@ -6,8 +6,6 @@ import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
-import 'package:localsend_app/provider/capability_report_provider.dart';
-import 'package:localsend_app/model/capability_report.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/webrtc_receiver.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -96,7 +94,7 @@ class _SetupSignalingConnection extends AsyncGlobalAction {
       privateKey: key.privateKey,
       onConnection: (c) {
         connection = c;
-        ref.notifier(capabilityReportProvider).updateWebRTC(CapabilityResult.success());
+
         ref
             .redux(signalingProvider)
             .dispatch(
@@ -160,9 +158,6 @@ class _SetupSignalingConnection extends AsyncGlobalAction {
           case WsServerMessage_Error():
         }
       }
-    } catch (e) {
-      ref.notifier(capabilityReportProvider).updateWebRTC(CapabilityResult.failure(e.toString()));
-      rethrow;
     } finally {
       ref.redux(signalingProvider).dispatch(_RemoveConnectionAction(signalingServer: signalingServer));
     }
