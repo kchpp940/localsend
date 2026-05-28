@@ -20,6 +20,8 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
+import 'package:localsend_app/model/transfer_error.dart';
+import 'package:localsend_app/model/transfer_error_boundary.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
@@ -197,14 +199,19 @@ class ReceiveController {
       return await request.respondJson(409, message: 'Blocked by another session');
     }
 
-    final pinCorrect = await checkPin(
+    final pinError = await checkPin(
       server: server,
       pin: server.ref.read(settingsProvider).receivePin,
       pinAttempts: server.getState().pinAttempts,
       request: request,
     );
-    if (!pinCorrect) {
-      return;
+    if (pinError != null) {
+      final statusCode = switch (pinError) {
+        TransferErrorInvalidPin() => 401,
+        TransferErrorTooManyAttempts() => 429,
+        _ => 403,
+      };
+      return await request.respondJson(statusCode, message: pinError.message);
     }
 
     final PrepareUploadRequestDto dto;
@@ -245,7 +252,7 @@ class ReceiveController {
                 desiredName: null,
                 path: null,
                 savedToGallery: false,
-                errorMessage: null,
+                error: null,
               ),
           },
           startTime: null,
@@ -381,7 +388,7 @@ class ReceiveController {
                     desiredName: desiredName,
                     path: null,
                     savedToGallery: false,
-                    errorMessage: null,
+                    error: null,
                   ),
                 );
               }),
@@ -535,7 +542,7 @@ class ReceiveController {
             status: FileStatus.finished,
             path: filePath,
             savedToGallery: savedToGallery,
-            errorMessage: null,
+            error: null,
           ),
         ),
       );
@@ -558,6 +565,20 @@ class ReceiveController {
           );
 
       _logger.info('Saved ${receivingFile.file.fileName}.');
+    } on FileSystemException catch (e, st) {
+      final error = ioErrorToTransferError(e);
+      server.setState(
+        (oldState) => oldState?.copyWith(
+          session: oldState.session?.fileFinished(
+            fileId: fileId,
+            status: FileStatus.failed,
+            path: null,
+            savedToGallery: false,
+            error: error,
+          ),
+        ),
+      );
+      _logger.severe('Failed to save file', e, st);
     } catch (e, st) {
       server.setState(
         (oldState) => oldState?.copyWith(
@@ -566,7 +587,7 @@ class ReceiveController {
             status: FileStatus.failed,
             path: null,
             savedToGallery: false,
-            errorMessage: e.toString(),
+            error: TransferErrorUnknown(message: e.toString()),
           ),
         ),
       );
@@ -864,7 +885,7 @@ extension on ReceiveSessionState {
     required FileStatus status,
     required String? path,
     required bool savedToGallery,
-    required String? errorMessage,
+    required TransferError? error,
   }) {
     return copyWith(
       files: {...files}
@@ -874,9 +895,11 @@ extension on ReceiveSessionState {
             status: status,
             path: path,
             savedToGallery: savedToGallery,
-            errorMessage: errorMessage,
+            error: error,
           ),
         ),
     );
   }
 }
+
+

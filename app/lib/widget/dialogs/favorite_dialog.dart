@@ -1,14 +1,20 @@
+import 'package:common/model/device.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
-import 'package:localsend_app/provider/favorite_vm.dart';
+import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
+import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/rust/api/model.dart';
+import 'package:localsend_app/util/rust.dart';
 import 'package:localsend_app/widget/dialogs/error_dialog.dart';
 import 'package:localsend_app/widget/dialogs/favorite_edit_dialog.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
+/// A dialog showing a list of favorites
 class FavoritesDialog extends StatefulWidget {
   const FavoritesDialog();
 
@@ -16,19 +22,53 @@ class FavoritesDialog extends StatefulWidget {
   State<FavoritesDialog> createState() => _FavoritesDialogState();
 }
 
-class _FavoritesDialogState extends State<FavoritesDialog> {
-  @override
-  Widget build(BuildContext context) {
-    return _FavoritesDialogContent();
-  }
-}
+class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
+  bool _fetching = false;
+  String? _error;
 
-class _FavoritesDialogContent extends StatelessWidget with Refena {
+  /// Checks if the device is reachable and pops the dialog with the result if it is.
+  Future<void> _checkConnectionToDevice(FavoriteDevice favorite) async {
+    setState(() {
+      _fetching = true;
+    });
+
+    final https = ref.read(settingsProvider).https;
+
+    try {
+      final payload = ref.read(deviceFullInfoProvider).toRegisterDto();
+      final response = await ref
+          .read(httpProvider)
+          .v2
+          .register(
+        protocol: https ? ProtocolType.https : ProtocolType.http,
+        ip: favorite.ip,
+        port: favorite.port,
+        payload: payload,
+      );
+
+      final device = response.body.toDevice(favorite.ip, favorite.port, https, HttpDiscovery(ip: favorite.ip));
+
+      if (mounted) {
+        context.pop(device);
+      }
+    } catch (e) {
+      setState(() {
+        _fetching = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  Future<void> _showDeviceDialog([FavoriteDevice? favorite]) async {
+    await showDialog(
+      context: context,
+      builder: (_) => FavoriteEditDialog(favorite: favorite),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final favorites = ref.watch(favoritesProvider);
-    final vm = ref.watch(favoriteDialogVmProvider);
-    final items = favorites.map((f) => FavoriteListItemVm(f)).toList();
 
     return AlertDialog(
       title: Text(t.dialogs.favoriteDialog.title),
@@ -36,50 +76,52 @@ class _FavoritesDialogContent extends StatelessWidget with Refena {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (items.isEmpty)
+          if (favorites.isEmpty)
             Text(
               t.dialogs.favoriteDialog.noFavorites,
               style: const TextStyle(color: Colors.grey),
             ),
-          for (final item in items)
+          for (final favorite in favorites)
             Row(
               children: [
                 Expanded(
                   child: TextButton(
                     style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-                    onPressed: vm.busy ? null : () async => await _onDeviceTap(context, item.device),
+                    onPressed: _fetching ? null : () async => await _checkConnectionToDevice(favorite),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: Text(item.displaySummary),
+                      child: Text('${favorite.alias}\n(${favorite.ip})'),
                     ),
                   ),
                 ),
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
-                  onPressed: vm.busy ? null : () async => await _showEditDialog(context, item.device),
+                  onPressed: _fetching ? null : () async => await _showDeviceDialog(favorite),
                   child: const Icon(Icons.edit),
                 ),
               ],
             ),
-          if (vm.error != null)
+          if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: Row(
                 children: [
                   Text(t.general.error, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
-                  const SizedBox(width: 5),
-                  InkWell(
-                    onTap: () async {
-                      await showDialog(
-                        context: context,
-                        builder: (_) => ErrorDialog(error: vm.error!),
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      child: Icon(Icons.info, color: Theme.of(context).colorScheme.warning, size: 20),
+                  if (_error != null) ...[
+                    const SizedBox(width: 5),
+                    InkWell(
+                      onTap: () async {
+                        await showDialog(
+                          context: context,
+                          builder: (_) => ErrorDialog(error: _error!),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        child: Icon(Icons.info, color: Theme.of(context).colorScheme.warning, size: 20),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -91,25 +133,10 @@ class _FavoritesDialogContent extends StatelessWidget with Refena {
           child: Text(t.general.cancel),
         ),
         FilledButton(
-          onPressed: vm.busy ? null : () async => await _showEditDialog(context),
+          onPressed: _showDeviceDialog,
           child: Text(t.dialogs.favoriteDialog.addFavorite),
         ),
       ],
-    );
-  }
-
-  Future<void> _onDeviceTap(BuildContext context, FavoriteDevice favorite) async {
-    final vm = context.ref.read(favoriteDialogVmProvider);
-    final device = await vm.onDeviceTap(favorite);
-    if (device != null && context.mounted) {
-      context.pop(device);
-    }
-  }
-
-  Future<void> _showEditDialog(BuildContext context, [FavoriteDevice? favorite]) async {
-    await showDialog(
-      context: context,
-      builder: (_) => FavoriteEditDialog(favorite: favorite),
     );
   }
 }

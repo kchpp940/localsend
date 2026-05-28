@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
+import 'package:localsend_app/model/transfer_error.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
@@ -20,15 +21,15 @@ import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/open_folder.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/taskbar_helper.dart';
-import 'package:localsend_app/util/ui/nav_bar_padding.dart';
+import 'package:localsend_app/util/ui/nav_bar_padding.hpp';
 import 'package:localsend_app/widget/custom_basic_appbar.dart';
-import 'package:localsend_app/widget/custom_progress_bar.dart';
-import 'package:localsend_app/widget/dialogs/cancel_session_dialog.dart';
-import 'package:localsend_app/widget/dialogs/error_dialog.dart';
-import 'package:localsend_app/widget/file_thumbnail.dart';
-import 'package:refena_flutter/refena_flutter.dart';
-import 'package:routerino/routerino.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:localsend_app/widget/custom_progress_bar.hpp';
+import 'package:localsend_app/widget/dialogs/cancel_session_dialog.hpp';
+import 'package:localsend_app/widget/dialogs/error_dialog.hpp';
+import 'package:localsend_app/widget/file_thumbnail.hpp';
+import 'package:refena_flutter/refena_flutter.hpp';
+import 'package:routerino/routerino.hpp';
+import 'package:wakelock_plus/wakelock_plus.hpp';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 class ProgressPage extends StatefulWidget {
@@ -295,12 +296,12 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
                 if (index == 1) {
                   // error card
-                  final errorMessage = sendSession?.errorMessage;
-                  if (errorMessage == null) {
+                  final error = sendSession?.error;
+                  if (error == null) {
                     return Container();
                   }
 
-                  return SelectableText(errorMessage, style: TextStyle(color: Theme.of(context).colorScheme.warning));
+                  return SelectableText(error.message, style: TextStyle(color: Theme.of(context).colorScheme.warning));
                 }
 
                 final file = _files[index - 2];
@@ -318,13 +319,13 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                   filePath = null;
                 }
 
-                final String? errorMessage;
+                final TransferError? error;
                 if (receiveSession != null) {
-                  errorMessage = receiveSession.files[file.id]!.errorMessage;
+                  error = receiveSession.files[file.id]!.error;
                 } else if (sendSession != null) {
-                  errorMessage = sendSession.files[file.id]!.errorMessage;
+                  error = sendSession.files[file.id]!.error;
                 } else {
-                  errorMessage = null;
+                  error = null;
                 }
 
                 final Uint8List? thumbnail;
@@ -390,13 +391,13 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                         style: TextStyle(color: fileStatus.getColor(context), height: 1),
                                       ),
                                     ),
-                                    if (errorMessage != null) ...[
+                                    if (error != null) ...[
                                       const SizedBox(width: 5),
                                       InkWell(
                                         onTap: () async {
                                           await showDialog(
                                             context: context,
-                                            builder: (_) => ErrorDialog(error: errorMessage!),
+                                            builder: (_) => ErrorDialog(error: error),
                                           );
                                         },
                                         child: Padding(

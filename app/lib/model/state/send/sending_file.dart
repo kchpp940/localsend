@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:common/model/dto/file_dto.dart';
 import 'package:common/model/file_status.dart';
 import 'package:dart_mappable/dart_mappable.dart';
+import 'package:localsend_app/model/transfer_error.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 part 'sending_file.mapper.dart';
@@ -16,7 +17,7 @@ class SendingFile with SendingFileMappable {
   final AssetEntity? asset; // for thumbnails
   final String? path; // android, iOS, desktop
   final List<int>? bytes; // web
-  final String? errorMessage; // when status == failed
+  final TransferError? error; // when status == failed
 
   const SendingFile({
     required this.file,
@@ -26,12 +27,12 @@ class SendingFile with SendingFileMappable {
     required this.asset,
     required this.path,
     required this.bytes,
-    required this.errorMessage,
+    required this.error,
   });
 
   /// Custom toString() to avoid printing the bytes.
   @override
   String toString() {
-    return 'SendingFile(file: $file, status: $status, token: $token, thumbnail: ${thumbnail != null ? thumbnail!.length : 'null'}, asset: $asset, path: $path, bytes: ${bytes != null ? bytes!.length : 'null'}, errorMessage: $errorMessage)';
+    return 'SendingFile(file: $file, status: $status, token: $token, thumbnail: ${thumbnail != null ? thumbnail!.length : 'null'}, asset: $asset, path: $path, bytes: ${bytes != null ? bytes!.length : 'null'}, error: $error)';
   }
 }

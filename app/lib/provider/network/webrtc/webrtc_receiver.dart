@@ -158,7 +158,7 @@ class _InitSessionState extends ReduxAction<WebRTCReceiveService, WebRTCReceiveS
     //           desiredName: null,
     //           path: null,
     //           savedToGallery: false,
-    //           errorMessage: null,
+    //           error: null,
     //         ),
     //     },
     //     startTime: null,

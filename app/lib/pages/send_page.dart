@@ -5,6 +5,7 @@ import 'package:common/model/session_status.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/transfer_error.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -167,14 +168,14 @@ class _SendPageState extends State<SendPage> with Refena {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(t.general.error, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
-                                    if (sendState.errorMessage != null)
+                                    if (sendState.error != null)
                                       TextButton(
                                         style: TextButton.styleFrom(
                                           foregroundColor: Theme.of(context).colorScheme.warning,
                                         ),
                                         onPressed: () async => showDialog(
                                           context: context,
-                                          builder: (_) => ErrorDialog(error: sendState.errorMessage!),
+                                          builder: (_) => ErrorDialog(error: sendState.error!),
                                         ),
                                         child: const Icon(Icons.info),
                                       ),

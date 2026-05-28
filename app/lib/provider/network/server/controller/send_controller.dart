@@ -13,6 +13,7 @@ import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/send/web/web_send_file.dart';
+import 'package:localsend_app/model/transfer_error.dart';
 import 'package:localsend_app/model/state/send/web/web_send_session.dart';
 import 'package:localsend_app/model/state/send/web/web_send_state.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
@@ -112,14 +113,19 @@ class SendController {
         }
       }
 
-      final pinCorrect = await checkPin(
+      final pinError = await checkPin(
         server: server,
         pin: state.webSendState!.pin,
         pinAttempts: state.webSendState!.pinAttempts,
         request: request,
       );
-      if (!pinCorrect) {
-        return;
+      if (pinError != null) {
+        final statusCode = switch (pinError) {
+          TransferErrorInvalidPin() => 401,
+          TransferErrorTooManyAttempts() => 429,
+          _ => 403,
+        };
+        return await request.respondJson(statusCode, message: pinError.message);
       }
 
       final streamController = StreamController<bool>();
