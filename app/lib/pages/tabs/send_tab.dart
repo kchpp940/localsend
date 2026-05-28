@@ -8,6 +8,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/pages/tabs/send_tab_vm.dart';
+import 'package:localsend_app/provider/view_model/send_progress_vm.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
@@ -540,23 +541,12 @@ class _MultiSendDeviceListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final session = ref.watch(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
-    final double? progress;
-    if (session != null) {
-      final files = session.files.values.where((f) => f.token != null);
-      final progressNotifier = ref.watch(progressProvider);
-      final currBytes = files.fold<int>(
-        0,
-        (prev, curr) => prev + ((progressNotifier.getProgress(sessionId: session.sessionId, fileId: curr.file.id) * curr.file.size).round()),
-      );
-      final totalBytes = files.fold<int>(0, (prev, curr) => prev + curr.file.size);
-      progress = totalBytes == 0 ? 0 : currBytes / totalBytes;
-    } else {
-      progress = null;
-    }
+    final sendProgressVm = ref.watch(sendProgressVmProvider);
+    final progressData = sendProgressVm.getProgressDataByDeviceIp(device.ip);
+    final double? progress = progressData?.progress;
     return DeviceListTile(
       device: device,
-      info: session?.status.humanString,
+      info: progressData?.sessionStatus.humanString,
       progress: progress,
       isFavorite: isFavorite,
       nameOverride: nameOverride,

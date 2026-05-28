@@ -3,7 +3,6 @@ import 'package:common/model/session_status.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
-import 'package:localsend_app/model/transfer_error.dart';
 
 part 'send_session_state.mapper.dart';
 
@@ -26,7 +25,7 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   final int? endTime;
 
   final List<SendingTask>? sendingTasks; // used to cancel tasks
-  final TransferError? error;
+  final String? errorMessage;
 
   const SendSessionState({
     required this.sessionId,
@@ -38,7 +37,7 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
     required this.startTime,
     required this.endTime,
     required this.sendingTasks,
-    required this.error,
+    required this.errorMessage,
   });
 
   /// Custom toString() to avoid printing the bytes.
@@ -46,7 +45,7 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   /// SendingFile.
   @override
   String toString() {
-    return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, background: $background, status: $status, target: $target, files: $files, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, error: $error)';
+    return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, background: $background, status: $status, target: $target, files: $files, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, errorMessage: $errorMessage)';
   }
 }
 

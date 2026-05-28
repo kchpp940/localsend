@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:common/model/stored_security_context.dart';
 import 'package:convert/convert.dart';
-import 'package:localsend_app/model/transfer_error.dart';
 import 'package:localsend_app/rust/api/crypto.dart' as rust;
 
 /// Generates a random [SecurityContextResult].
@@ -64,14 +63,10 @@ $publicBase64
 }
 
 /// Verifies a certificate with a public key.
-/// Throws [TransferErrorCertificateInvalid] if the certificate is invalid.
+/// Throws an exception if the certificate is invalid.
 Future<void> verifyCertificate({
   required String cert,
   required String publicKey,
 }) async {
-  try {
-    await rust.verifyCert(cert: cert, publicKey: publicKey);
-  } catch (e) {
-    throw const TransferErrorCertificateInvalid();
-  }
+  await rust.verifyCert(cert: cert, publicKey: publicKey);
 }

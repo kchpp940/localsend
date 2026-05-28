@@ -5,7 +5,7 @@ import 'package:common/model/session_status.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/transfer_error.dart';
+import 'package:localsend_app/provider/view_model/send_progress_vm.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -17,6 +17,7 @@ import 'package:localsend_app/widget/custom_basic_appbar.dart';
 import 'package:localsend_app/widget/dialogs/error_dialog.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
+import 'package:localsend_app/widget/watcher/taskbar_progress_watcher.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
@@ -42,7 +43,6 @@ class _SendPageState extends State<SendPage> with Refena {
   @override
   void dispose() {
     super.dispose();
-    unawaited(TaskbarHelper.clearProgressBar());
   }
 
   void _cancel() {
@@ -62,26 +62,22 @@ class _SendPageState extends State<SendPage> with Refena {
 
   @override
   Widget build(BuildContext context) {
+    final sendProgressVm = ref.watch(sendProgressVmProvider);
+    final progressData = sendProgressVm.getProgressData(widget.sessionId);
     final sendState = ref.watch(
       sendProvider.select((state) => state[widget.sessionId]),
-      listener: (prev, next) {
-        final prevStatus = prev[widget.sessionId]?.status;
-        final nextStatus = next[widget.sessionId]?.status;
-        if (prevStatus != nextStatus) {
-          // ignore: discarded_futures
-          TaskbarHelper.visualizeStatus(nextStatus);
-        }
-      },
     );
-    if (sendState == null && _myDevice == null && _targetDevice == null) {
+    if (progressData == null && sendState == null && _myDevice == null && _targetDevice == null) {
       return Scaffold(
         body: Container(),
       );
     }
     final myDevice = ref.watch(deviceFullInfoProvider);
-    final targetDevice = sendState?.target ?? _targetDevice!;
+    final targetDevice = progressData?.targetDevice ?? sendState?.target ?? _targetDevice!;
     final targetFavoriteEntry = ref.watch(favoritesProvider.select((state) => state.findDevice(targetDevice)));
-    final waiting = sendState?.status == SessionStatus.waiting;
+    final status = progressData?.sessionStatus ?? sendState?.status;
+    final waiting = status == SessionStatus.waiting;
+    final errorMessage = progressData?.errorMessage ?? sendState?.errorMessage;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, result) {
@@ -90,11 +86,13 @@ class _SendPageState extends State<SendPage> with Refena {
         }
       },
       canPop: true,
-      child: Scaffold(
-        appBar: widget.showAppBar ? basicLocalSendAppbar('') : null,
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
+      child: TaskbarProgressWatcher(
+        sessionId: widget.sessionId,
+        child: Scaffold(
+          appBar: widget.showAppBar ? basicLocalSendAppbar('') : null,
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: ResponsiveListView.defaultMaxWidth),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 30),
@@ -127,13 +125,13 @@ class _SendPageState extends State<SendPage> with Refena {
                         ],
                       ),
                     ),
-                    if (sendState != null)
+                    if (sendState != null || progressData != null)
                       InitialFadeTransition(
                         duration: const Duration(milliseconds: 300),
                         delay: const Duration(milliseconds: 400),
                         child: Column(
                           children: [
-                            switch (sendState.status) {
+                            switch (status ?? SessionStatus.waiting) {
                               SessionStatus.waiting => Padding(
                                 padding: const EdgeInsets.only(bottom: 20),
                                 child: Text(t.sendPage.waiting, textAlign: TextAlign.center),
@@ -168,14 +166,14 @@ class _SendPageState extends State<SendPage> with Refena {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(t.general.error, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
-                                    if (sendState.error != null)
+                                    if (errorMessage != null)
                                       TextButton(
                                         style: TextButton.styleFrom(
                                           foregroundColor: Theme.of(context).colorScheme.warning,
                                         ),
                                         onPressed: () async => showDialog(
                                           context: context,
-                                          builder: (_) => ErrorDialog(error: sendState.error!),
+                                          builder: (_) => ErrorDialog(error: errorMessage!),
                                         ),
                                         child: const Icon(Icons.info),
                                       ),
@@ -203,6 +201,7 @@ class _SendPageState extends State<SendPage> with Refena {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -1,12 +1,11 @@
 import 'dart:io';
 
-import 'package:localsend_app/model/transfer_error.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/util/simple_server.dart';
 
-/// Checks the pin and returns a TransferError if validation fails.
-/// Returns null if the pin is correct or no pin is set.
-Future<TransferError?> checkPin({
+/// Responds with 401 or 429 if the pin is invalid or too many attempts.
+/// Returns true if the pin is correct, or if no pin is set.
+Future<bool> checkPin({
   required ServerUtils server,
   required String? pin,
   required Map<String, int> pinAttempts,
@@ -15,7 +14,8 @@ Future<TransferError?> checkPin({
   if (pin != null) {
     final attempts = pinAttempts[request.ip] ?? 0;
     if (attempts >= 3) {
-      return const TransferErrorTooManyAttempts();
+      await request.respondJson(429, message: 'Too many attempts.');
+      return false;
     }
 
     final requestPin = request.uri.queryParameters['pin'];
@@ -25,12 +25,14 @@ Future<TransferError?> checkPin({
 
         if (attempts == 2) {
           // it was 2 before incrementing
-          return const TransferErrorTooManyAttempts();
+          await request.respondJson(429, message: 'Too many attempts.');
+          return false;
         }
       }
-      return const TransferErrorInvalidPin();
+      await request.respondJson(401, message: 'Invalid pin.');
+      return false;
     }
   }
 
-  return null;
+  return true;
 }

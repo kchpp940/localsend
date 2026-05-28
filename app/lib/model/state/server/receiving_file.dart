@@ -1,7 +1,6 @@
 import 'package:common/model/dto/file_dto.dart';
 import 'package:common/model/file_status.dart';
 import 'package:dart_mappable/dart_mappable.dart';
-import 'package:localsend_app/model/transfer_error.dart';
 
 part 'receiving_file.mapper.dart';
 
@@ -13,7 +12,7 @@ class ReceivingFile with ReceivingFileMappable {
   final String? desiredName; // not null when accepted
   final String? path; // when finished
   final bool savedToGallery; // when finished
-  final TransferError? error; // when status == failed
+  final String? errorMessage; // when status == failed
 
   const ReceivingFile({
     required this.file,
@@ -22,6 +21,6 @@ class ReceivingFile with ReceivingFileMappable {
     required this.desiredName,
     required this.path,
     required this.savedToGallery,
-    required this.error,
+    required this.errorMessage,
   });
 }

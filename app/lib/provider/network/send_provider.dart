@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:common/isolate.dart';
 import 'package:common/model/device.dart';
@@ -13,8 +14,6 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
-import 'package:localsend_app/model/transfer_error.dart';
-import 'package:localsend_app/model/transfer_error_boundary.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/send_page.dart';
@@ -23,13 +22,13 @@ import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
-import 'package:localsend_app/rust/api/http.dart' as rust_http show PrepareUploadResult;
-import 'package:localsend_app/rust/api/http.dart' show RsHttpClientError;
+import 'package:localsend_app/rust/api/http.dart' as rust_http;
 import 'package:localsend_app/rust/api/model.dart' as rust_model;
 import 'package:localsend_app/util/rust.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
+import 'package:rhttp/rhttp.dart';
 import 'package:routerino/routerino.dart';
 import 'package:uri_content/uri_content.dart';
 import 'package:uuid/uuid.dart';
@@ -99,7 +98,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 asset: file.asset,
                 path: file.path,
                 bytes: file.bytes,
-                error: null,
+                errorMessage: null,
               ),
             );
           }),
@@ -108,7 +107,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       startTime: null,
       endTime: null,
       sendingTasks: [],
-      error: null,
+      errorMessage: null,
     );
 
     final originDevice = ref.read(deviceFullInfoProvider);
@@ -157,10 +156,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           publicKey: null,
           pin: pin,
         );
-      } on RsHttpClientError catch (e) {
-        final error = rsHttpErrorToTransferError(e);
-        switch (error) {
-          case TransferErrorInvalidPin():
+      } on rust_http.RsHttpClientError_StatusCode catch (e) {
+        switch (e.status) {
+          case 401:
             invalidPin = true;
 
             // wait until animation is finished
@@ -186,7 +184,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
               return;
             }
             break;
-          case TransferErrorRequestDeclined():
+          case 403:
             state = state.updateSession(
               sessionId: sessionId,
               state: (s) => s?.copyWith(
@@ -194,7 +192,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
               ),
             );
             return;
-          case TransferErrorRecipientBusy():
+          case 409:
             state = state.updateSession(
               sessionId: sessionId,
               state: (s) => s?.copyWith(
@@ -202,7 +200,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
               ),
             );
             return;
-          case TransferErrorTooManyAttempts():
+          case 429:
             state = state.updateSession(
               sessionId: sessionId,
               state: (s) => s?.copyWith(
@@ -215,7 +213,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
               sessionId: sessionId,
               state: (s) => s?.copyWith(
                 status: SessionStatus.finishedWithErrors,
-                error: error,
+                errorMessage: e.humanErrorMessage,
               ),
             );
             return;
@@ -225,7 +223,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           sessionId: sessionId,
           state: (s) => s?.copyWith(
             status: SessionStatus.finishedWithErrors,
-            error: TransferErrorUnknown(message: e.toString()),
+            errorMessage: e.humanErrorMessage,
           ),
         );
         return;
@@ -256,7 +254,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           sessionId: sessionId,
           state: (s) => s?.copyWith(
             status: SessionStatus.finishedWithErrors,
-            error: TransferErrorInvalidResponse(message: e.toString()),
+            errorMessage: e.humanErrorMessage,
           ),
         );
         return;
@@ -414,7 +412,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           status: SessionStatus.sending,
           files: s.files.map((key, value) {
             if (key == file.file.id) {
-              return MapEntry(key, value.copyWith(status: FileStatus.queue, error: null));
+              return MapEntry(key, value.copyWith(status: FileStatus.queue, errorMessage: null));
             }
             return MapEntry(key, value);
           }),
@@ -445,7 +443,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           ),
         );
 
-    TransferError? fileError;
+    String? fileError;
     try {
       state = state.updateSession(
         sessionId: sessionId,
@@ -478,11 +476,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             fileId: file.file.id,
             progress: 1,
           );
-    } on RsHttpClientError catch (e, st) {
-      fileError = rsHttpErrorToTransferError(e);
-      _logger.warning('Error while sending file ${file.file.fileName}', e, st);
     } catch (e, st) {
-      fileError = TransferErrorUnknown(message: e.toString());
+      fileError = e.humanErrorMessage;
       _logger.warning('Error while sending file ${file.file.fileName}', e, st);
     } finally {
       state = state.updateSession(
@@ -623,18 +618,44 @@ extension on Map<String, SendSessionState> {
 }
 
 extension on SendSessionState {
-  SendSessionState withFileStatus(String fileId, FileStatus status, TransferError? error) {
+  SendSessionState withFileStatus(String fileId, FileStatus status, String? errorMessage) {
     return copyWith(
       files: {...files}
         ..update(
           fileId,
           (file) => file.copyWith(
             status: status,
-            error: error,
+            errorMessage: errorMessage,
           ),
         ),
     );
   }
 }
 
+extension on Object {
+  String get humanErrorMessage {
+    final e = this;
+    final (statusCode, message) = switch (this) {
+      RhttpStatusCodeException(:final statusCode, :final body) => (statusCode, _parseErrorMessage(body)),
+      _ => (null, e.toString()),
+    };
 
+    if (statusCode != null && message != null) {
+      return '[$statusCode] $message';
+    }
+
+    return e.toString();
+  }
+}
+
+String? _parseErrorMessage(Object? body) {
+  if (body is! String) {
+    return null;
+  }
+
+  try {
+    return (jsonDecode(body) as Map)['message'];
+  } catch (_) {
+    return null;
+  }
+}
