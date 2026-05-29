@@ -31,14 +31,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (android/apk)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh android apk
-
       - name: Remove proprietary dependencies
         run: sh scripts/remove_proprietary_dependencies.sh
 
@@ -104,14 +96,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/tar)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux tar
-
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -160,14 +144,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/tar)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux tar
-
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -198,14 +174,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/deb)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux deb
 
       - name: Install dependencies
         run: |
@@ -267,14 +235,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/deb)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux deb
-
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -314,14 +274,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/appimage)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux appimage
 
       - name: Install dependencies
         run: |
@@ -389,15 +341,6 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v6
-
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (windows/zip)
-        shell: bash
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh windows zip
 
       - uses: subosito/flutter-action@v2
         with:

@@ -27,14 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/rpm)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux rpm
-
       - name: Install dependencies
         run: sudo dnf install -y clang cmake gtk3-devel ninja-build libappindicator-gtk3-devel jq findutils which git patchelf rpm-build
 

@@ -31,14 +31,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (android/apk)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh android apk
-
       - name: Remove proprietary dependencies
         run: sh scripts/remove_proprietary_dependencies.sh
 

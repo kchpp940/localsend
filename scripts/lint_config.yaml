@@ -1,0 +1,70 @@
+# 静态检查配置
+# 此文件由 lint_check.sh 读取，集中管理白名单和规则
+
+# 资源引用检查
+assets:
+  # pubspec.yaml 中声明的 assets 目录（与 pubspec.yaml 保持一致）
+  declared_dirs:
+    - assets/img/
+    - assets/web/
+    - assets/CHANGELOG.md
+  # 允许直接使用 'assets/...' 字符串引用的文件白名单
+  allowed_direct_strings:
+    - assets/web/index.html
+    - assets/web/error-403.html
+    - assets/web/main.js
+
+# 废弃 import / API 检查
+deprecated:
+  # 禁止的 import（项目不依赖这些包）
+  banned_imports:
+    - package:provider/provider.dart
+    - package:flutter_riverpod/
+    - package:hooks_riverpod/
+  # 禁止的 API 调用模式
+  banned_patterns:
+    - Provider\.of<
+
+# 平台专属 API 检查
+platform_api:
+  # 允许直接使用 Platform.isXxx 的文件（白名单）
+  whitelist_files:
+    - lib/util/native/platform_check.dart
+    - lib/util/native/autostart_helper.dart
+    - lib/util/native/cache_helper.dart
+    - lib/util/native/cmd_helper.dart
+    - lib/util/native/content_uri_helper.dart
+    - lib/util/native/device_info_helper.dart
+    - lib/util/native/directories.dart
+    - lib/util/native/file_picker.dart
+    - lib/util/native/file_saver.dart
+    - lib/util/native/ios_channel.dart
+    - lib/util/native/macos_channel.dart
+    - lib/util/native/open_file.dart
+    - lib/util/native/open_folder.dart
+    - lib/util/native/pick_directory_path.dart
+    - lib/util/native/taskbar_helper.dart
+    - lib/util/native/tray_helper.dart
+    - lib/util/native/channel/android_channel.dart
+    - lib/widget/custom_basic_appbar.dart
+  # 合理使用 dart:io 的模式（这些场景下 Platform.isXxx 用于保护 IO 调用）
+  dart_io_patterns:
+    - Process\.
+    - Directory\(
+    - File\(
+    - HttpClient
+    - ServerSocket
+    - HttpServer
+    - NetworkInterface
+    - Platform\.environment
+    - Platform\.localHostname
+    - Platform\.executable
+    - Platform\.resolvedExecutable
+    - Platform\.version
+    - Platform\.script
+
+# i18n 检查
+i18n:
+  # 从 build.yaml 读取，此处作为覆盖
+  base_locale: en
+  input_directory: assets/i18n

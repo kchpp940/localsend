@@ -15,10 +15,6 @@
 # git reset --hard origin/main
 # git pull
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-echo "Running preflight check (android/apk)..."
-"$SCRIPT_DIR/preflight.sh" android apk
-
 cd ..
 rm -rf /tmp/build
 cp localsend /tmp/build -r

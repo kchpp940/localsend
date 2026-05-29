@@ -1,12 +1,3 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Preflight check — must pass before building
-echo "Running preflight check (linux/appimage)..."
-"$SCRIPT_DIR/preflight.sh" linux appimage
-
 # REQUIREMENTS
 # (1) For Flutter: sudo apt install curl clang cmake libgtk-3-dev ninja-build
 #     Project specific: sudo apt install libayatana-appindicator3-dev

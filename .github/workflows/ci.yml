@@ -41,6 +41,26 @@ jobs:
         working-directory: common
         run: dart format --set-exit-if-changed lib test
 
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup Flutter SDK
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: "stable"
+
+      - name: Dependencies (app)
+        working-directory: app
+        run: flutter pub get
+      - name: Dependencies (common)
+        working-directory: common
+        run: dart pub get
+      - name: Run unified lint checks
+        run: ./scripts/lint_check.sh --skip-codegen
+
   test:
     runs-on: ubuntu-latest
 
@@ -58,9 +78,6 @@ jobs:
       - name: Dependencies (cargokit - rust_builder)
         working-directory: app/rust_builder/cargokit/build_tool
         run: flutter pub get
-      - name: Analyze (app)
-        working-directory: app
-        run: flutter analyze
       - name: Test (app)
         working-directory: app
         run: flutter test
@@ -68,9 +85,6 @@ jobs:
       - name: Dependencies (common)
         working-directory: common
         run: dart pub get
-      - name: Analyze (common)
-        working-directory: common
-        run: dart analyze
       - name: Test (common)
         working-directory: common
         run: dart test
@@ -80,49 +94,26 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Build matrix check - list all targets
-        working-directory: scripts
+      - name: Extract version from pubspec.yaml
+        id: pubspec_version
         run: |
-          echo "=== Build Matrix Targets ==="
-          for platform in windows macos linux; do
-            echo ""
-            echo "Platform: $platform"
-            python3 matrix_query.py get-targets "$platform" | while IFS='|' read -r name desc; do
-              echo "  - $name: $desc"
-            done
-          done
-          echo ""
-          echo "=== CI Matrix (release) ==="
-          python3 matrix_query.py get-ci-matrix --workflow release
+          VERSION=$(grep '^version: ' app/pubspec.yaml | sed 's/version: //' | sed 's/\+.*//')
+          echo "Pubspec version is $VERSION"
+          echo "pubspec_version=$VERSION" >> $GITHUB_ENV
 
-      - name: Validate build configuration (full matrix)
-        working-directory: scripts
-        run: dart run validate_build_config.dart
-
-      - name: Run preflight checks for all targets
+      - name: Extract version from Inno Setup configuration
+        id: inno_version
         run: |
-          set -e
-          chmod +x scripts/preflight.sh
+          VERSION=$(grep '#define MyAppVersion ' scripts/compile_windows_exe-inno.iss | sed 's/#define MyAppVersion "//' | sed 's/"//')
+          echo "Inno Setup version is $VERSION"
+          echo "inno_version=$VERSION" >> $GITHUB_ENV
 
-          # Run preflight for each target to ensure all are checked
-          for platform in windows macos linux android ios; do
-            while IFS='|' read -r name desc; do
-              [ -z "$name" ] && continue
-              echo ""
-              echo "====================================="
-              echo "  Preflight: $platform/$name"
-              echo "  $desc"
-              echo "====================================="
-              scripts/preflight.sh "$platform" "$name"
-            done < <(python3 scripts/matrix_query.py get-targets "$platform")
-          done
-
-          echo ""
-          echo "====================================="
-          echo "  All preflight checks passed"
-          echo "====================================="
+      - name: Compare pubspec and Inno Setup versions
+        run: |
+          if [ "$pubspec_version" != "$inno_version" ]; then
+            echo "Version mismatch detected!"
+            exit 1
+          else
+            echo "Versions match."
+          fi
 

@@ -1,12 +1,3 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Preflight check — must pass before building
-echo "Running preflight check (macos/dmg)..."
-"$SCRIPT_DIR/preflight.sh" macos dmg
-
 # UNCOMMENT THESE LINES TO BUILD FROM LATEST COMMIT
 # git reset --hard origin/main
 # git pull

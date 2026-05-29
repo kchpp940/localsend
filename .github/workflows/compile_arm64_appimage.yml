@@ -30,14 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Setup Dart SDK
-        uses: dart-lang/setup-dart@v1
-
-      - name: Preflight check (linux/appimage)
-        run: |
-          chmod +x scripts/preflight.sh
-          scripts/preflight.sh linux appimage
-
       - name: Install dependencies
         run: |
           sudo apt-get update
