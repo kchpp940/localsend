@@ -1,0 +1,667 @@
+# ============================================================
+# LocalSend Build Configuration Matrix
+#
+# This is the SINGLE SOURCE OF TRUTH for all build-related
+# configuration: platforms, targets, required resources,
+# permissions, signing variables, and build script entries.
+#
+# DO NOT duplicate these rules in bash scripts, Dart scripts,
+# or GitHub Actions workflows. Always read from this file.
+#
+# Usage:
+#   preflight.sh <platform> <target>
+#   validate_build_config.dart [--platform <p>] [--target <t>]
+# ============================================================
+
+version:
+  source: app/pubspec.yaml
+  extract_pattern: '^version:\s*(\d+\.\d+\.\d+)'
+
+common:
+  required_files:
+    - path: app/pubspec.yaml
+      description: Pubspec
+  required_dirs: []
+  required_envs: []
+
+# ============================================================
+# Platform definitions
+# ============================================================
+platforms:
+  windows:
+    display_name: Windows
+    # Version sync rules for platform-specific config files
+    version_sync:
+      - target: exe
+        file: scripts/compile_windows_exe-inno.iss
+        extract_pattern: '#define MyAppVersion "(\d+\.\d+\.\d+)"'
+      - target: msix
+        file: msix/AppxManifest.xml
+        extract_pattern: 'Version="(\d+\.\d+\.\d+)\.0"'
+
+    # Permission/configuration schemas
+    schemas:
+      msix_capabilities:
+        file: msix/AppxManifest.xml
+        required_content:
+          - internetClient
+          - internetClientServer
+          - privateNetworkClientServer
+          - runFullTrust
+      msix_extensions:
+        file: msix/AppxManifest.xml
+        required_content:
+          - windows.shareTarget
+          - windows.startupTask
+      inno_directives:
+        file: scripts/compile_windows_exe-inno.iss
+        required_content:
+          - AppId=
+          - AppName=
+          - AppVersion=
+          - DefaultDirName=
+          - OutputDir=
+          - OutputBaseFilename=
+          - SetupIconFile=
+          - SignTool=
+
+    # Build targets
+    targets:
+      zip:
+        description: Windows ZIP
+        build_script: scripts/compile_windows_zip.ps1
+        signing: false
+        required_files:
+          - path: app/windows/runner/resources/app_icon.ico
+            description: App icon
+          - path: app/windows/runner/Runner.rc
+            description: Resource script
+          - path: app/windows/runner/runner.exe.manifest
+            description: Runner manifest
+          - path: scripts/compile_windows_zip.ps1
+            description: Build script
+        required_content_checks: []
+        required_envs: []
+
+      exe:
+        description: Windows EXE (Inno Setup)
+        build_script: scripts/compile_windows_exe.ps1
+        signing: true
+        required_files:
+          - path: app/windows/runner/resources/app_icon.ico
+            description: App icon
+          - path: scripts/compile_windows_exe-inno.iss
+            description: Inno Setup script
+          - path: app/assets/packaging/logo.ico
+            description: Packaging logo
+          - path: scripts/compile_windows_exe.ps1
+            description: Build script
+        required_content_checks:
+          - schema: inno_directives
+        required_envs:
+          - name: WINDOWS_CERTIFICATE
+            description: Windows code signing certificate (base64)
+            ci_only: true
+          - name: WINDOWS_CERTIFICATE_PASSWORD
+            description: Windows code signing certificate password
+            ci_only: true
+
+      msix-signed:
+        description: Windows MSIX (signed)
+        build_script: scripts/compile_windows_msix_signed.ps1
+        signing: true
+        required_files:
+          - path: msix/AppxManifest.xml
+            description: MSIX manifest
+          - path: scripts/compile_windows_msix_signed.ps1
+            description: Build script
+          - path: app/assets/packaging/logo.ico
+            description: App icon
+        required_dirs:
+          - path: msix/Images
+            description: MSIX images
+        required_content_checks:
+          - schema: msix_capabilities
+          - schema: msix_extensions
+        msix_images:
+          types:
+            - BadgeLogo
+            - LargeTile
+            - SmallTile
+            - SplashScreen
+            - Square150x150Logo
+            - Square44x44Logo
+            - StoreLogo
+            - Wide310x150Logo
+          scales:
+            - scale-100
+            - scale-125
+            - scale-150
+            - scale-200
+            - scale-400
+          path_pattern: msix/Images/{type}.{scale}.png
+        required_envs:
+          - name: WINDOWS_CERTIFICATE
+            description: Windows code signing certificate (base64)
+            ci_only: true
+          - name: WINDOWS_CERTIFICATE_PASSWORD
+            description: Windows code signing certificate password
+            ci_only: true
+
+      msix-store:
+        description: Windows MSIX (Microsoft Store)
+        build_script: scripts/compile_windows_msix_store.ps1
+        signing: false
+        required_files:
+          - path: msix/AppxManifest.xml
+            description: MSIX manifest
+          - path: scripts/compile_windows_msix_store.ps1
+            description: Build script
+          - path: app/assets/packaging/logo.ico
+            description: App icon
+        required_dirs:
+          - path: msix/Images
+            description: MSIX images
+        required_content_checks:
+          - schema: msix_capabilities
+          - schema: msix_extensions
+        msix_images:
+          types:
+            - BadgeLogo
+            - LargeTile
+            - SmallTile
+            - SplashScreen
+            - Square150x150Logo
+            - Square44x44Logo
+            - StoreLogo
+            - Wide310x150Logo
+          scales:
+            - scale-100
+            - scale-125
+            - scale-150
+            - scale-200
+            - scale-400
+          path_pattern: msix/Images/{type}.{scale}.png
+        required_envs: []
+
+      msix-helper:
+        description: Windows MSIX Helper
+        build_script: scripts/compile_windows_msix_helper.ps1
+        signing: false
+        required_files:
+          - path: msix/AppxManifest.xml
+            description: MSIX manifest
+          - path: scripts/compile_windows_msix_helper.ps1
+            description: Build script
+          - path: app/windows/localsend_app.exe.manifest
+            description: EXE manifest with MSIX identity
+        required_content_checks:
+          - file: app/windows/localsend_app.exe.manifest
+            description: EXE manifest MSIX identity
+            required_content:
+              - msix
+        required_envs: []
+
+  # ==========================================================
+  macos:
+    display_name: macOS
+    version_sync: []
+
+    schemas:
+      entitlements:
+        - file: app/macos/Runner/Release.entitlements
+          required_keys:
+            - com.apple.security.app-sandbox
+            - com.apple.security.network.client
+            - com.apple.security.network.server
+            - com.apple.security.files.user-selected.read-write
+            - com.apple.security.files.downloads.read-write
+            - com.apple.security.files.bookmarks.app-scope
+            - com.apple.security.application-groups
+          severity: error
+        - file: app/macos/Runner/DebugProfile.entitlements
+          required_keys:
+            - com.apple.security.app-sandbox
+            - com.apple.security.network.client
+            - com.apple.security.network.server
+            - com.apple.security.files.user-selected.read-write
+            - com.apple.security.files.downloads.read-write
+            - com.apple.security.files.bookmarks.app-scope
+            - com.apple.security.application-groups
+          severity: warn
+        - file: app/macos/ShareExtension/ShareExtension.entitlements
+          required_keys:
+            - com.apple.security.app-sandbox
+            - com.apple.security.application-groups
+            - com.apple.security.files.user-selected.read-write
+          severity: error
+
+      info_plist:
+        file: app/macos/Runner/Info.plist
+        required_keys:
+          - CFBundleShortVersionString
+          - CFBundleVersion
+          - CFBundleIdentifier
+          - NSLocalNetworkUsageDescription
+          - NSBonjourServices
+          - NSPhotoLibraryUsageDescription
+          - NSPhotoLibraryAddUsageDescription
+          - CFBundleDocumentTypes
+          - ITSAppUsesNonExemptEncryption
+          - LSApplicationCategoryType
+          - LSMinimumSystemVersion
+        build_name_key: FLUTTER_BUILD_NAME
+
+      share_ext_info_plist:
+        file: app/macos/ShareExtension/Info.plist
+        required_keys:
+          - FLUTTER_BUILD_NAME
+          - FLUTTER_BUILD_NUMBER
+        severity: warn
+
+      dmg_script:
+        file: scripts/compile_mac_dmg.sh
+        required_content:
+          - codesign
+          - notarytool
+          - stapler
+
+      macos_icon_sizes:
+        sizes:
+          - 16
+          - 32
+          - 64
+          - 128
+          - 256
+          - 512
+          - 1024
+        path_pattern: app/macos/Runner/Assets.xcassets/AppIcon.appiconset/logo-1024-mac-{size}.png
+
+    targets:
+      dmg:
+        description: macOS DMG
+        build_script: scripts/compile_mac_dmg.sh
+        signing: true
+        notarization: true
+        required_files:
+          - path: app/macos/Runner/Release.entitlements
+            description: Release entitlements
+          - path: app/macos/Runner/DebugProfile.entitlements
+            description: DebugProfile entitlements
+          - path: app/macos/Runner/Info.plist
+            description: Info.plist
+          - path: app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
+            description: AppIcon set
+          - path: app/macos/Runner/Assets.xcassets/StatusBarItemIcon.imageset/logo-32-black.png
+            description: Tray icon
+          - path: app/macos/ShareExtension/icon.icns
+            description: ShareExtension icon
+          - path: app/macos/ShareExtension/ShareExtension.entitlements
+            description: ShareExtension entitlements
+          - path: app/macos/ShareExtension/Info.plist
+            description: ShareExtension Info.plist
+          - path: scripts/compile_mac_dmg.sh
+            description: Build script
+          - path: scripts/dmg/background.png
+            description: DMG background
+        required_content_checks:
+          - schema: entitlements
+          - schema: info_plist
+          - schema: share_ext_info_plist
+          - schema: dmg_script
+          - schema: macos_icon_sizes
+          - file: app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
+            description: AppIcon Contents.json references
+            validate_references: true
+            base_dir: app/macos/Runner/Assets.xcassets/AppIcon.appiconset
+        required_envs:
+          - name: MACOS_CERTIFICATE
+            description: macOS code signing certificate (base64)
+            ci_only: true
+          - name: MACOS_CERTIFICATE_PASSWORD
+            description: macOS code signing certificate password
+            ci_only: true
+          - name: APPLE_ID
+            description: Apple ID for notarization
+            ci_only: true
+          - name: APPLE_ID_PASSWORD
+            description: Apple ID app-specific password
+            ci_only: true
+          - name: APPLE_TEAM_ID
+            description: Apple Developer Team ID
+            ci_only: true
+
+      appstore:
+        description: macOS App Store
+        build_script: scripts/compile_mac_appstore.sh
+        signing: true
+        notarization: false
+        required_files:
+          - path: app/macos/Runner/Release.entitlements
+            description: Release entitlements
+          - path: app/macos/Runner/DebugProfile.entitlements
+            description: DebugProfile entitlements
+          - path: app/macos/Runner/Info.plist
+            description: Info.plist
+          - path: app/macos/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
+            description: AppIcon set
+          - path: app/macos/ShareExtension/ShareExtension.entitlements
+            description: ShareExtension entitlements
+          - path: app/macos/ShareExtension/Info.plist
+            description: ShareExtension Info.plist
+          - path: scripts/compile_mac_appstore.sh
+            description: Build script
+        required_content_checks:
+          - schema: entitlements
+          - schema: info_plist
+          - schema: share_ext_info_plist
+          - schema: macos_icon_sizes
+        required_envs: []
+
+  # ==========================================================
+  linux:
+    display_name: Linux
+    version_sync: []
+
+    schemas:
+      cmake_config:
+        file: app/linux/CMakeLists.txt
+        required_content:
+          - APPLICATION_ID
+          - BINARY_NAME
+
+      deb_config:
+        file: app/linux/packaging/deb/make_config.yaml
+        required_fields:
+          - display_name:
+          - package_name:
+          - maintainer:
+          - icon:
+          - dependencies:
+          - categories:
+          - postinstall_scripts:
+          - postuninstall_scripts:
+          - section:
+          - priority:
+        required_dependencies:
+          - any_of:
+            - libayatana-appindicator3-1
+            - libappindicator3-1
+          - xdg-user-dirs
+        required_categories:
+          - FileTransfer
+          - Utility
+
+      rpm_config:
+        file: app/linux/packaging/rpm/make_config.yaml
+        required_fields:
+          - display_name:
+          - packager:
+          - packagerEmail:
+          - license:
+          - url:
+          - icon:
+          - requires:
+          - categories:
+          - group:
+          - summary:
+        required_dependencies:
+          - any_of:
+            - libappindicator
+            - libayatana-appindicator
+          - xdg-user-dirs
+        required_categories:
+          - FileTransfer
+          - Utility
+
+      appimage_recipe:
+        required_fields:
+          - id: org.localsend.localsend_app
+          - name: LocalSend
+          - icon: localsend
+          - exec: localsend_app
+        required_dependencies:
+          - libayatana-appindicator3-1
+          - librsvg2-common
+
+      appimage_script:
+        file: scripts/compile_linux_appimage.sh
+        required_content:
+          - appimage-builder
+
+    targets:
+      tar:
+        description: Linux TAR.GZ
+        build_script: null
+        signing: false
+        required_files:
+          - path: app/assets/img/logo-32.png
+            description: Logo 32px
+          - path: app/assets/img/logo-128.png
+            description: Logo 128px
+          - path: app/assets/img/logo-256.png
+            description: Logo 256px
+          - path: app/assets/img/logo-512.png
+            description: Logo 512px
+          - path: app/assets/img/logo-32-white.png
+            description: Tray icon (light)
+          - path: app/assets/img/logo-32-black.png
+            description: Tray icon (dark)
+          - path: app/linux/CMakeLists.txt
+            description: CMake config
+        required_content_checks:
+          - schema: cmake_config
+        required_envs: []
+
+      deb:
+        description: Linux DEB
+        build_script: null
+        signing: false
+        required_files:
+          - path: app/linux/packaging/deb/make_config.yaml
+            description: DEB config
+          - path: app/assets/img/logo-32.png
+            description: Logo 32px
+          - path: app/assets/img/logo-128.png
+            description: Logo 128px
+          - path: app/assets/img/logo-256.png
+            description: Logo 256px
+          - path: app/assets/img/logo-512.png
+            description: Logo 512px (package icon)
+        required_content_checks:
+          - schema: cmake_config
+          - schema: deb_config
+        required_envs: []
+
+      rpm:
+        description: Linux RPM
+        build_script: null
+        signing: false
+        required_files:
+          - path: app/linux/packaging/rpm/make_config.yaml
+            description: RPM config
+          - path: app/assets/img/logo-32.png
+            description: Logo 32px
+          - path: app/assets/img/logo-128.png
+            description: Logo 128px
+          - path: app/assets/img/logo-256.png
+            description: Logo 256px
+          - path: app/assets/img/logo-512.png
+            description: Logo 512px (package icon)
+        required_content_checks:
+          - schema: cmake_config
+          - schema: rpm_config
+        required_envs: []
+
+      appimage:
+        description: Linux AppImage
+        build_script: scripts/compile_linux_appimage.sh
+        signing: false
+        required_files:
+          - path: scripts/appimage/AppImageBuilder_x86_64.yml
+            description: AppImage recipe (x86_64)
+          - path: scripts/appimage/AppImageBuilder_arm_64.yml
+            description: AppImage recipe (arm64)
+          - path: scripts/compile_linux_appimage.sh
+            description: Build script
+          - path: app/assets/img/logo-32.png
+            description: Logo 32px
+          - path: app/assets/img/logo-128.png
+            description: Logo 128px
+          - path: app/assets/img/logo-256.png
+            description: Logo 256px
+          - path: app/assets/img/logo-512.png
+            description: Logo 512px
+        required_content_checks:
+          - file: scripts/appimage/AppImageBuilder_x86_64.yml
+            description: AppImage x86_64 recipe
+            schema: appimage_recipe
+          - file: scripts/appimage/AppImageBuilder_arm_64.yml
+            description: AppImage arm64 recipe
+            schema: appimage_recipe
+          - schema: appimage_script
+        required_envs: []
+
+  # ==========================================================
+  android:
+    display_name: Android
+    version_sync: []
+    schemas: {}
+    targets:
+      apk:
+        description: Android APK
+        build_script: scripts/compile_android_apk.sh
+        signing: true
+        required_files:
+          - path: app/android/app/build.gradle
+            description: Android build config
+          - path: app/android/app/src/main/AndroidManifest.xml
+            description: Android manifest
+          - path: scripts/compile_android_apk.sh
+            description: Build script
+        required_content_checks:
+          - file: app/android/app/src/main/AndroidManifest.xml
+            description: Android manifest INTERNET permission
+            required_content:
+              - android.permission.INTERNET
+          - file: app/android/app/src/main/AndroidManifest.xml
+            description: Android manifest storage permission
+            required_content:
+              - android.permission.WRITE_EXTERNAL_STORAGE
+        required_envs:
+          - name: ANDROID_KEY_PROPERTIES
+            description: Android key.properties (base64)
+            ci_only: true
+          - name: ANDROID_KEY_STORE
+            description: Android keystore JKS (base64)
+            ci_only: true
+
+      appbundle:
+        description: Android App Bundle
+        build_script: scripts/compile_android_appbundle.ps1
+        signing: false
+        required_files:
+          - path: app/android/app/build.gradle
+            description: Android build config
+          - path: app/android/app/src/main/AndroidManifest.xml
+            description: Android manifest
+          - path: scripts/compile_android_appbundle.ps1
+            description: Build script
+        required_content_checks:
+          - file: app/android/app/src/main/AndroidManifest.xml
+            description: Android manifest INTERNET permission
+            required_content:
+              - android.permission.INTERNET
+        required_envs: []
+
+  # ==========================================================
+  ios:
+    display_name: iOS
+    version_sync: []
+    schemas: {}
+    targets:
+      ipa:
+        description: iOS IPA
+        build_script: scripts/compile_ios.sh
+        signing: true
+        required_files:
+          - path: app/ios/Runner/Info.plist
+            description: iOS Info.plist
+          - path: app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
+            description: iOS AppIcon set
+          - path: scripts/compile_ios.sh
+            description: Build script
+        required_content_checks:
+          - file: app/ios/Runner/Info.plist
+            description: iOS Info.plist bundle identifier
+            required_content:
+              - CFBundleIdentifier
+          - file: app/ios/Runner/Info.plist
+            description: iOS Info.plist version
+            required_content:
+              - CFBundleShortVersionString
+        required_envs: []
+
+# ============================================================
+# Cross-platform tray resources
+# ============================================================
+tray_icons:
+  windows:
+    path: app/assets/img/logo.ico
+    description: Windows tray icon
+  macos:
+    path: app/macos/Runner/Assets.xcassets/StatusBarItemIcon.imageset/logo-32-black.png
+    description: macOS status bar icon
+  linux_light:
+    path: app/assets/img/logo-32-white.png
+    description: Linux tray icon (light theme)
+  linux_dark:
+    path: app/assets/img/logo-32-black.png
+    description: Linux tray icon (dark theme)
+  linux_generic:
+    path: app/assets/img/logo-32.png
+    description: Linux tray icon (generic)
+
+# ============================================================
+# CI configuration matrix
+# ============================================================
+ci_matrix:
+  release:
+    linux_tar_x86_64:
+      platform: linux
+      target: tar
+      runs_on: ubuntu-24.04
+    linux_tar_arm_64:
+      platform: linux
+      target: tar
+      runs_on: [self-hosted, linux, arm64]
+    linux_deb_x86_64:
+      platform: linux
+      target: deb
+      runs_on: ubuntu-24.04
+    linux_deb_arm_64:
+      platform: linux
+      target: deb
+      runs_on: [self-hosted, linux, arm64]
+    linux_appimage_x86_64:
+      platform: linux
+      target: appimage
+      runs_on: ubuntu-24.04
+    windows_zip_x86_64:
+      platform: windows
+      target: zip
+      runs_on: windows-latest
+    macos_dmg:
+      platform: macos
+      target: dmg
+      runs_on: macos-latest
+    android_apk:
+      platform: android
+      target: apk
+      runs_on: ubuntu-22.04
+
+  ci:
+    packaging:
+      platform: all
+      target: all
+      runs_on: ubuntu-latest

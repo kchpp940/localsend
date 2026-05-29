@@ -17,7 +17,6 @@ import 'package:common/model/session_status.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/model/log_entry.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
@@ -28,7 +27,6 @@ import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
-import 'package:localsend_app/provider/logging/diagnostic_logs_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -194,21 +192,8 @@ class ReceiveController {
     required bool https,
     required bool v2,
   }) async {
-    final diagnostic = server.ref.notifier(diagnosticLogsProvider);
-    final sessionId = _uuid.v4();
-    final requestId = diagnostic.newRequestIdForSession(sessionId);
-
     if (server.getState().session != null) {
       // block incoming requests when we are already in a session
-      diagnostic.warning(
-        'Rejected incoming request: already in another session',
-        requestId: requestId,
-        category: LogCategory.receive,
-        tags: {
-          'senderIp': request.ip,
-          'v2': v2,
-        },
-      );
       return await request.respondJson(409, message: 'Blocked by another session');
     }
 
@@ -219,14 +204,6 @@ class ReceiveController {
       request: request,
     );
     if (!pinCorrect) {
-      diagnostic.warning(
-        'Rejected incoming request: incorrect PIN',
-        requestId: requestId,
-        category: LogCategory.receive,
-        tags: {
-          'senderIp': request.ip,
-        },
-      );
       return;
     }
 
@@ -234,61 +211,22 @@ class ReceiveController {
     try {
       final payload = await request.readAsString();
       dto = PrepareUploadRequestDto.fromJson(jsonDecode(payload));
-    } catch (e, st) {
-      diagnostic.error(
-        'Failed to parse prepare upload request',
-        requestId: requestId,
-        category: LogCategory.receive,
-        error: e,
-        stackTrace: st,
-        tags: {
-          'senderIp': request.ip,
-        },
-      );
+    } catch (e) {
       return await request.respondJson(400, message: 'Request body malformed');
     }
 
     if (dto.files.isEmpty) {
       // block empty requests (at least one file is required)
-      diagnostic.warning(
-        'Rejected incoming request: no files in request',
-        requestId: requestId,
-        category: LogCategory.receive,
-        tags: {
-          'senderIp': request.ip,
-          'senderAlias': dto.info.alias,
-        },
-      );
       return await request.respondJson(400, message: 'Request must contain at least one file');
     }
 
     final settings = server.ref.read(settingsProvider);
     final destinationDir = settings.destination ?? await getDefaultDestinationDirectory();
     final cacheDir = await getCacheDirectory();
+    final sessionId = _uuid.v4();
 
-    diagnostic.startSession(sessionId, metadata: {
-      'type': 'receive',
-      'senderDevice': dto.info.alias,
-      'senderIp': request.ip,
-      'senderFingerprint': dto.info.fingerprint,
-      'fileCount': dto.files.length,
-      'totalSize': dto.files.values.fold<int>(0, (sum, f) => sum + f.size),
-      'v2': v2,
-      'destinationDirectory': destinationDir,
-    });
-
-    diagnostic.info(
-      'Incoming file request from ${dto.info.alias} (${request.ip})',
-      sessionId: sessionId,
-      requestId: requestId,
-      category: LogCategory.receive,
-      tags: {
-        'fileCount': dto.files.length,
-        'senderModel': dto.info.deviceModel,
-        'senderVersion': dto.info.version,
-        'destinationDirectory': destinationDir,
-      },
-    );
+    _logger.info('Session Id: $sessionId');
+    _logger.info('Destination Directory: $destinationDir');
 
     final streamController = StreamController<Map<String, String>?>();
     server.setState(
@@ -410,44 +348,18 @@ class ReceiveController {
 
     if (server.getState().session == null) {
       // somehow this state is already disposed
-      diagnostic.error(
-        'Server state invalid during prepare upload response',
-        sessionId: sessionId,
-        requestId: requestId,
-        category: LogCategory.receive,
-      );
       return await request.respondJson(500, message: 'Server is in invalid state');
     }
 
     if (selection == null) {
-      diagnostic.info(
-        'File request declined by recipient',
-        sessionId: sessionId,
-        requestId: requestId,
-        category: LogCategory.receive,
-      );
       closeSession();
-      diagnostic.endSession(sessionId, metadata: {
-        ...?server.getState().session?.toDiagnosticMetadata(),
-        'status': 'declined',
-      });
       return await request.respondJson(403, message: 'File request declined by recipient');
     }
 
     if (selection.isEmpty) {
       // nothing selected, send this to sender and close session
       // This usually happens for message transfers
-      diagnostic.info(
-        'No files selected, sending 204 response',
-        sessionId: sessionId,
-        requestId: requestId,
-        category: LogCategory.receive,
-      );
       closeSession();
-      diagnostic.endSession(sessionId, metadata: {
-        ...?server.getState().session?.toDiagnosticMetadata(),
-        'status': 'emptySelection',
-      });
       return await request.respondJson(204);
     }
 
@@ -529,112 +441,43 @@ class ReceiveController {
     required HttpRequest request,
     required bool v2,
   }) async {
-    final diagnostic = server.ref.notifier(diagnosticLogsProvider);
-    final fileRequestId = diagnostic.newRequestId();
     final receiveState = server.getState().session;
-    final sessionId = receiveState?.sessionId;
-
     if (receiveState == null) {
-      diagnostic.warning(
-        'Upload request rejected: no active session',
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {'senderIp': request.ip},
-      );
       return await request.respondJson(409, message: 'No session');
     }
 
     if (request.ip != receiveState.sender.ip) {
-      diagnostic.warning(
-        'Upload request rejected: invalid IP address',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {
-          'senderIp': request.ip,
-          'expectedIp': receiveState.sender.ip,
-        },
-      );
+      _logger.warning('Invalid ip address: ${request.ip} (expected: ${receiveState.sender.ip})');
       return await request.respondJson(403, message: 'Invalid IP address: ${request.ip}');
     }
 
     const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
     if (!allowedStates.contains(receiveState.status)) {
-      diagnostic.warning(
-        'Upload request rejected: wrong session state',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {
-          'currentStatus': receiveState.status.name,
-          'senderIp': request.ip,
-        },
-      );
+      _logger.warning('Wrong state: ${receiveState.status}');
       return await request.respondJson(409, message: 'Recipient is in wrong state');
     }
 
     final fileId = request.uri.queryParameters['fileId'];
     final token = request.uri.queryParameters['token'];
-    final requestSessionId = request.uri.queryParameters['sessionId'];
-    if (fileId == null || token == null || (v2 && requestSessionId == null)) {
+    final sessionId = request.uri.queryParameters['sessionId'];
+    if (fileId == null || token == null || (v2 && sessionId == null)) {
       // reject because of missing parameters
-      diagnostic.warning(
-        'Upload request rejected: missing parameters',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {
-          'fileId': fileId,
-          'token': token != null ? '***' : null,
-          'sessionId': requestSessionId,
-        },
-      );
+      _logger.warning('Missing parameters: fileId=$fileId, token=$token, sessionId=$sessionId');
       return await request.respondJson(400, message: 'Missing parameters');
     }
 
-    if (v2 && requestSessionId != receiveState.sessionId) {
+    if (v2 && sessionId != receiveState.sessionId) {
       // reject because of wrong session id
-      diagnostic.warning(
-        'Upload request rejected: wrong session id',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {
-          'receivedSessionId': requestSessionId,
-          'expectedSessionId': receiveState.sessionId,
-        },
-      );
+      _logger.warning('Wrong session id: $sessionId (expected: ${receiveState.sessionId})');
       return await request.respondJson(403, message: 'Invalid session id');
     }
 
     final receivingFile = receiveState.files[fileId];
     if (receivingFile == null || receivingFile.token != token) {
       // reject because there is no file or token does not match
-      diagnostic.warning(
-        'Upload request rejected: invalid file or token',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {
-          'fileId': fileId,
-          'expectedFileId': receivingFile?.file.id,
-        },
-      );
+      _logger.warning('Wrong fileId: $fileId (expected: ${receivingFile?.file.id})');
       return await request.respondJson(403, message: 'Invalid token');
     }
-
-    diagnostic.info(
-      'Receiving file: ${receivingFile.file.fileName}',
-      sessionId: sessionId,
-      requestId: fileRequestId,
-      category: LogCategory.receive,
-      tags: {
-        'fileId': fileId,
-        'fileName': receivingFile.file.fileName,
-        'fileSize': receivingFile.file.size,
-        'fileType': receivingFile.file.fileType.name,
-      },
-    );
 
     // begin of actual file transfer
     server.setState(
@@ -658,6 +501,8 @@ class ReceiveController {
     String? filePath;
     bool savedToGallery = false;
     try {
+      _logger.info('Saving ${receivingFile.file.fileName}');
+
       (savedToGallery, filePath) = await saveFile(
         destinationDirectory: receiveState.destinationDirectory,
         fileName: receivingFile.desiredName!,
@@ -681,12 +526,6 @@ class ReceiveController {
         createdDirectories: receiveState.createdDirectories,
       );
       if (server.getState().session == null || !allowedStates.contains(server.getState().session!.status)) {
-        diagnostic.error(
-          'Server state invalid during file save',
-          sessionId: sessionId,
-          requestId: fileRequestId,
-          category: LogCategory.receive,
-        );
         return await request.respondJson(500, message: 'Server is in invalid state');
       }
       server.setState(
@@ -718,33 +557,8 @@ class ReceiveController {
             ),
           );
 
-      diagnostic.info(
-        'File saved successfully: ${receivingFile.file.fileName}',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        tags: {
-          'fileId': fileId,
-          'fileName': receivingFile.desiredName,
-          'fileSize': receivingFile.file.size,
-          'filePath': filePath,
-          'savedToGallery': savedToGallery,
-        },
-      );
+      _logger.info('Saved ${receivingFile.file.fileName}.');
     } catch (e, st) {
-      diagnostic.error(
-        'Failed to save file: ${receivingFile.file.fileName}',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-        error: e,
-        stackTrace: st,
-        tags: {
-          'fileId': fileId,
-          'fileName': receivingFile.file.fileName,
-          'fileSize': receivingFile.file.size,
-        },
-      );
       server.setState(
         (oldState) => oldState?.copyWith(
           session: oldState.session?.fileFinished(
@@ -756,6 +570,7 @@ class ReceiveController {
           ),
         ),
       );
+      _logger.severe('Failed to save file', e, st);
     }
 
     server.ref
@@ -768,20 +583,11 @@ class ReceiveController {
 
     final session = server.getState().session;
     if (session == null) {
-      diagnostic.error(
-        'Server state invalid after file upload',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.receive,
-      );
       return await request.respondJson(500, message: 'Server is in invalid state');
     }
 
     if (allowedStates.contains(session.status) && session.files.values.map((e) => e.status).isFinishedOrError) {
       final hasError = session.files.values.any((f) => f.status == FileStatus.failed);
-      final successCount = session.files.values.where((f) => f.status == FileStatus.finished).length;
-      final failedCount = session.files.values.where((f) => f.status == FileStatus.failed).length;
-
       server.setState(
         (oldState) => oldState?.copyWith(
           session: oldState.session!.copyWith(
@@ -790,52 +596,6 @@ class ReceiveController {
           ),
         ),
       );
-
-      final finalSession = session.copyWith(
-        status: hasError ? SessionStatus.finishedWithErrors : SessionStatus.finished,
-        endTime: DateTime.now().millisecondsSinceEpoch,
-      );
-
-      if (hasError) {
-        diagnostic.warning(
-          'Receive session finished with errors',
-          sessionId: sessionId,
-          category: LogCategory.receive,
-          tags: {
-            'successCount': successCount,
-            'failedCount': failedCount,
-          },
-        );
-      } else {
-        diagnostic.info(
-          'Receive session finished successfully',
-          sessionId: sessionId,
-          category: LogCategory.receive,
-          tags: {
-            'successCount': successCount,
-            'failedCount': failedCount,
-          },
-        );
-      }
-
-      diagnostic.recordTransfer(
-        sessionId: sessionId,
-        type: TransferType.receive,
-        startTime: finalSession.startTime != null
-            ? DateTime.fromMillisecondsSinceEpoch(finalSession.startTime!)
-            : DateTime.now(),
-        endTime: finalSession.endTime != null
-            ? DateTime.fromMillisecondsSinceEpoch(finalSession.endTime!)
-            : DateTime.now(),
-        sessionMetadata: finalSession.toDiagnosticMetadata(),
-      );
-
-      diagnostic.endSession(sessionId, metadata: {
-        ...finalSession.toDiagnosticMetadata(),
-        'successCount': successCount,
-        'failedCount': failedCount,
-      });
-
       final settings = server.ref.read(settingsProvider);
       bool quickSave = settings.quickSave && server.getState().session?.message == null;
       final quickSaveFromFavorites = settings.quickSaveFromFavorites && server.getState().session?.message == null;
@@ -850,11 +610,7 @@ class ReceiveController {
         // close the session **after** return of the response
         Future.delayed(Duration.zero, () {
           closeSession();
-          diagnostic.info(
-            'Closing session (quick save)',
-            sessionId: sessionId,
-            category: LogCategory.receive,
-          );
+          _logger.info('Closing session');
 
           // ignore: use_build_context_synchronously, discarded_futures
           Routerino.context.pushRootImmediately(() => const HomePage(initialTab: HomeTab.receive, appStart: false));
@@ -871,6 +627,7 @@ class ReceiveController {
           }
         });
       }
+      _logger.info('Received all files.');
     }
 
     return server.getState().session?.files[fileId]?.status == FileStatus.finished
@@ -882,65 +639,24 @@ class ReceiveController {
     required HttpRequest request,
     required bool v2,
   }) async {
-    final diagnostic = server.ref.notifier(diagnosticLogsProvider);
-    final cancelRequestId = diagnostic.newRequestId();
     final receiveSession = server.getState().session;
-
-    diagnostic.info(
-      'Cancel request received',
-      sessionId: receiveSession?.sessionId,
-      requestId: cancelRequestId,
-      category: LogCategory.receive,
-      tags: {
-        'senderIp': request.ip,
-        'v2': v2,
-        'hasActiveReceiveSession': receiveSession != null,
-      },
-    );
-
     if (receiveSession != null) {
       // We are currently receiving files.
 
       if (!v2 && receiveSession.sender.version != '1.0') {
         // disallow v1 cancel for active v2 sessions
-        diagnostic.warning(
-          'Cancel rejected: v1 cancel not allowed for v2 session',
-          sessionId: receiveSession.sessionId,
-          requestId: cancelRequestId,
-          category: LogCategory.receive,
-        );
         return await request.respondJson(403, message: 'No permission');
       }
 
       if (receiveSession.sender.ip != request.ip) {
-        diagnostic.warning(
-          'Cancel rejected: invalid sender IP',
-          sessionId: receiveSession.sessionId,
-          requestId: cancelRequestId,
-          category: LogCategory.receive,
-          tags: {
-            'senderIp': request.ip,
-            'expectedIp': receiveSession.sender.ip,
-          },
-        );
         return await request.respondJson(403, message: 'No permission');
       }
 
       // require session id for v2
       // don't require it when during waiting state
       if (v2 && receiveSession.status != SessionStatus.waiting) {
-        final requestSessionId = request.uri.queryParameters['sessionId'];
-        if (requestSessionId != receiveSession.sessionId) {
-          diagnostic.warning(
-            'Cancel rejected: wrong session id',
-            sessionId: receiveSession.sessionId,
-            requestId: cancelRequestId,
-            category: LogCategory.receive,
-            tags: {
-              'receivedSessionId': requestSessionId,
-              'expectedSessionId': receiveSession.sessionId,
-            },
-          );
+        final sessionId = request.uri.queryParameters['sessionId'];
+        if (sessionId != receiveSession.sessionId) {
           return await request.respondJson(403, message: 'No permission');
         }
       }
@@ -948,47 +664,22 @@ class ReceiveController {
       // check if valid state
       final currentStatus = receiveSession.status;
       if (currentStatus != SessionStatus.waiting && currentStatus != SessionStatus.sending) {
-        diagnostic.warning(
-          'Cancel rejected: invalid session state',
-          sessionId: receiveSession.sessionId,
-          requestId: cancelRequestId,
-          category: LogCategory.receive,
-          tags: {'currentStatus': currentStatus.name},
-        );
         return await request.respondJson(403, message: 'No permission');
       }
-
-      diagnostic.info(
-        'Session canceled by sender',
-        sessionId: receiveSession.sessionId,
-        requestId: cancelRequestId,
-        category: LogCategory.receive,
-      );
-
-      diagnostic.endSession(receiveSession.sessionId, metadata: {
-        ...receiveSession.toDiagnosticMetadata(),
-        'status': 'canceledBySender',
-      });
 
       _cancelBySender(server);
       return await request.respondJson(200);
     } else {
       // We are not receiving files so we may be sending files.
 
-      final requestSessionId = request.uri.queryParameters['sessionId'];
+      final sessionId = request.uri.queryParameters['sessionId'];
       final sendSessions = server.ref.read(sendProvider);
       final SendSessionState sendState;
       if (v2) {
         // In v2, we require sessionId.
 
-        final selectedSession = sendSessions.values.firstWhereOrNull((s) => s.remoteSessionId == requestSessionId);
+        final selectedSession = sendSessions.values.firstWhereOrNull((s) => s.remoteSessionId == sessionId);
         if (selectedSession == null) {
-          diagnostic.warning(
-            'Cancel rejected: no matching send session found',
-            requestId: cancelRequestId,
-            category: LogCategory.send,
-            tags: {'remoteSessionId': requestSessionId},
-          );
           return await request.respondJson(403, message: 'No permission');
         }
 
@@ -999,11 +690,6 @@ class ReceiveController {
 
         final onlySession = sendSessions.values.singleOrNull;
         if (onlySession == null) {
-          diagnostic.warning(
-            'Cancel rejected: no send session found',
-            requestId: cancelRequestId,
-            category: LogCategory.send,
-          );
           return await request.respondJson(403, message: 'No permission');
         }
 
@@ -1011,37 +697,13 @@ class ReceiveController {
       }
 
       if (sendState.target.ip != request.ip) {
-        diagnostic.warning(
-          'Cancel rejected: invalid target IP',
-          sessionId: sendState.sessionId,
-          requestId: cancelRequestId,
-          category: LogCategory.send,
-          tags: {
-            'senderIp': request.ip,
-            'expectedIp': sendState.target.ip,
-          },
-        );
         return await request.respondJson(403, message: 'No permission');
       }
 
       // check if valid state
       if (sendState.status != SessionStatus.sending) {
-        diagnostic.warning(
-          'Cancel rejected: invalid send session state',
-          sessionId: sendState.sessionId,
-          requestId: cancelRequestId,
-          category: LogCategory.send,
-          tags: {'currentStatus': sendState.status.name},
-        );
         return await request.respondJson(403, message: 'No permission');
       }
-
-      diagnostic.info(
-        'Send session canceled by receiver',
-        sessionId: sendState.sessionId,
-        requestId: cancelRequestId,
-        category: LogCategory.send,
-      );
 
       server.ref
           .notifier(sendProvider)
@@ -1130,38 +792,11 @@ class ReceiveController {
   /// - cancels incoming requests (TODO)
   /// - notifies the sender that the session has been canceled
   void cancelSession() async {
-    final diagnostic = server.ref.notifier(diagnosticLogsProvider);
     final session = server.getStateOrNull()?.session;
     if (session == null) {
       // the server is not running
       return;
     }
-
-    diagnostic.info(
-      'Canceling session by recipient',
-      sessionId: session.sessionId,
-      category: LogCategory.receive,
-    );
-
-    // record transfer before canceling
-    final snapshotSession = session.copyWith(
-      status: SessionStatus.canceled,
-      endTime: DateTime.now().millisecondsSinceEpoch,
-    );
-    diagnostic.recordTransfer(
-      sessionId: session.sessionId,
-      type: TransferType.receive,
-      startTime: session.startTime != null
-          ? DateTime.fromMillisecondsSinceEpoch(session.startTime!)
-          : DateTime.now(),
-      endTime: DateTime.now(),
-      sessionMetadata: snapshotSession.toDiagnosticMetadata(),
-    );
-
-    diagnostic.endSession(session.sessionId, metadata: {
-      ...snapshotSession.toDiagnosticMetadata(),
-      'status': 'canceledByRecipient',
-    });
 
     // notify sender
     final target = session.sender;
@@ -1176,14 +811,8 @@ class ReceiveController {
             port: target.port,
             sessionId: session.sessionId,
           );
-    } catch (e, st) {
-      diagnostic.warning(
-        'Failed to notify sender about cancellation',
-        sessionId: session.sessionId,
-        category: LogCategory.receive,
-        error: e,
-        stackTrace: st,
-      );
+    } catch (e) {
+      _logger.warning('Failed to notify sender', e);
     }
 
     closeSession();
@@ -1193,28 +822,17 @@ class ReceiveController {
   }
 
   void closeSession() {
-    final diagnostic = server.ref.notifier(diagnosticLogsProvider);
-    final session = server.getStateOrNull()?.session;
-    if (session == null) {
+    final sessionId = server.getStateOrNull()?.session?.sessionId;
+    if (sessionId == null) {
       return;
     }
-
-    diagnostic.info(
-      'Closing session',
-      sessionId: session.sessionId,
-      category: LogCategory.receive,
-      tags: {
-        'status': session.status.name,
-        'fileCount': session.files.length,
-      },
-    );
 
     server.setState(
       (oldState) => oldState?.copyWith(
         session: null,
       ),
     );
-    server.ref.notifier(progressProvider).removeSession(session.sessionId);
+    server.ref.notifier(progressProvider).removeSession(sessionId);
   }
 }
 
@@ -1224,37 +842,20 @@ void _cancelBySender(ServerUtils server) {
     return;
   }
 
-  final diagnostic = server.ref.notifier(diagnosticLogsProvider);
-
   if (receiveSession.status == SessionStatus.waiting) {
     // received cancel during accept/decline
     // pop just in case if user is in [ReceiveOptionsPage]
     Routerino.context.popUntil(ReceivePage);
   }
 
-  final updatedSession = receiveSession.copyWith(
-    status: SessionStatus.canceledBySender,
-    endTime: DateTime.now().millisecondsSinceEpoch,
-  );
-
   server.setState(
     (oldState) => oldState?.copyWith(
-      session: updatedSession,
+      session: oldState.session?.copyWith(
+        status: SessionStatus.canceledBySender,
+        endTime: DateTime.now().millisecondsSinceEpoch,
+      ),
     ),
   );
-
-  diagnostic.recordTransfer(
-    sessionId: receiveSession.sessionId,
-    type: TransferType.receive,
-    startTime: updatedSession.startTime != null
-        ? DateTime.fromMillisecondsSinceEpoch(updatedSession.startTime!)
-        : DateTime.now(),
-    endTime: updatedSession.endTime != null
-        ? DateTime.fromMillisecondsSinceEpoch(updatedSession.endTime!)
-        : DateTime.now(),
-    sessionMetadata: updatedSession.toDiagnosticMetadata(),
-  );
-  diagnostic.endSession(receiveSession.sessionId, metadata: updatedSession.toDiagnosticMetadata());
 }
 
 extension on ReceiveSessionState {

@@ -4,9 +4,7 @@ import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/log_entry.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
-import 'package:localsend_app/provider/logging/diagnostic_logs_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -24,22 +22,11 @@ Future<void> initTray() async {
   if (!checkPlatformHasTray()) {
     return;
   }
-  final diagnostic = RefenaScope.defaultRef.notifier(diagnosticLogsProvider);
   try {
-    diagnostic.info(
-      'Initializing system tray',
-      category: LogCategory.tray,
-      tags: {'platform': defaultTargetPlatform.name},
-    );
-
     if (checkPlatform([TargetPlatform.windows])) {
       await tm.trayManager.setIcon(Assets.img.logo);
     } else if (checkPlatform([TargetPlatform.macOS])) {
       // The menu bar icon will created in AppDelegate.swift
-      diagnostic.info(
-        'macOS tray icon handled in AppDelegate.swift',
-        category: LogCategory.tray,
-      );
       return;
     } else if (checkPlatform([TargetPlatform.linux])) {
       String icon;
@@ -49,11 +36,7 @@ Future<void> initTray() async {
       } else {
         icon = Assets.img.logo32White.path;
       }
-      diagnostic.info(
-        'Using "$icon" as path of system tray icon',
-        category: LogCategory.tray,
-        tags: {'iconPath': icon, 'isFlatpak': await File('/.flatpak-info').exists()},
-      );
+      _logger.info('Using "$icon" as path of system tray icon');
       await tm.trayManager.setIcon(icon);
     } else {
       await tm.trayManager.setIcon(Assets.img.logo32.path);
@@ -75,29 +58,12 @@ Future<void> initTray() async {
     if (!checkPlatform([TargetPlatform.linux])) {
       await tm.trayManager.setToolTip(t.appName);
     }
-
-    diagnostic.info(
-      'System tray initialized successfully',
-      category: LogCategory.tray,
-    );
-  } catch (e, st) {
-    diagnostic.error(
-      'Failed to init tray',
-      category: LogCategory.tray,
-      error: e,
-      stackTrace: st,
-    );
+  } catch (e) {
+    _logger.warning('Failed to init tray', e);
   }
 }
 
 Future<void> hideToTray() async {
-  final diagnostic = RefenaScope.defaultRef.notifier(diagnosticLogsProvider);
-  diagnostic.info(
-    'Hiding window to system tray',
-    category: LogCategory.tray,
-    tags: {'platform': defaultTargetPlatform.name},
-  );
-
   await windowManager.hide();
   if (checkPlatform([TargetPlatform.macOS])) {
     // This will crash on Windows
@@ -108,24 +74,12 @@ Future<void> hideToTray() async {
   // Disable animations
   try {
     RefenaScope.defaultRef.notifier(sleepProvider).setState((_) => true);
-  } catch (e, st) {
-    diagnostic.warning(
-      'Failed to update sleep state (Refena not yet initialized)',
-      category: LogCategory.tray,
-      error: e,
-      stackTrace: st,
-    );
+  } catch (e) {
+    _logger.warning('Failed to update sleep state (Refena not yet initialized)', e);
   }
 }
 
 Future<void> showFromTray() async {
-  final diagnostic = RefenaScope.defaultRef.notifier(diagnosticLogsProvider);
-  diagnostic.info(
-    'Showing window from system tray',
-    category: LogCategory.tray,
-    tags: {'platform': defaultTargetPlatform.name},
-  );
-
   await windowManager.show();
   await windowManager.focus();
   if (checkPlatform([TargetPlatform.macOS])) {
@@ -138,39 +92,13 @@ Future<void> showFromTray() async {
   // Enable animations
   try {
     RefenaScope.defaultRef.notifier(sleepProvider).setState((_) => false);
-  } catch (e, st) {
-    diagnostic.warning(
-      'Failed to update sleep state (Refena not yet initialized)',
-      category: LogCategory.tray,
-      error: e,
-      stackTrace: st,
-    );
+  } catch (e) {
+    _logger.warning('Failed to update sleep state (Refena not yet initialized)', e);
   }
 }
 
 Future<void> destroyTray() async {
-  final diagnostic = RefenaScope.defaultRef.notifier(diagnosticLogsProvider);
-  diagnostic.info(
-    'Destroying system tray',
-    category: LogCategory.tray,
-    tags: {'platform': defaultTargetPlatform.name},
-  );
-
   if (!checkPlatform([TargetPlatform.linux])) {
-    try {
-      await tm.trayManager.destroy();
-    } catch (e, st) {
-      diagnostic.error(
-        'Failed to destroy tray',
-        category: LogCategory.tray,
-        error: e,
-        stackTrace: st,
-      );
-    }
-  } else {
-    diagnostic.info(
-      'Skipping tray destroy on Linux',
-      category: LogCategory.tray,
-    );
+    await tm.trayManager.destroy();
   }
 }

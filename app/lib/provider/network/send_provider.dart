@@ -11,7 +11,6 @@ import 'package:common/model/session_status.dart';
 import 'package:common/util/sleep.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/model/log_entry.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
@@ -20,7 +19,6 @@ import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
-import 'package:localsend_app/provider/logging/diagnostic_logs_provider.dart';
 import 'package:localsend_app/provider/progress_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -64,29 +62,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   }) async {
     final client = ref.read(httpProvider).v2;
     final sessionId = _uuid.v4();
-    final diagnostic = ref.notifier(diagnosticLogsProvider);
-    final requestId = diagnostic.newRequestIdForSession(sessionId);
-
-    diagnostic.startSession(sessionId, metadata: {
-      'type': 'send',
-      'targetDevice': target.alias,
-      'targetIp': target.ip,
-      'targetPort': target.port,
-      'fileCount': files.length,
-      'totalSize': files.fold<int>(0, (sum, f) => sum + f.size),
-      'background': background,
-    });
-
-    diagnostic.info(
-      'Starting send session to ${target.alias} (${target.ip}:${target.port})',
-      sessionId: sessionId,
-      requestId: requestId,
-      category: LogCategory.send,
-      tags: {
-        'fileCount': files.length,
-        'targetFingerprint': target.fingerprint,
-      },
-    );
 
     final requestState = SendSessionState(
       sessionId: sessionId,
@@ -171,19 +146,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     String? pin;
     do {
       invalidPin = false;
-      final prepareRequestId = diagnostic.newRequestId();
       try {
-        diagnostic.info(
-          'Sending prepare upload request',
-          sessionId: sessionId,
-          requestId: prepareRequestId,
-          category: LogCategory.send,
-          tags: {
-            'pinRequired': pin != null,
-            'target': target.ip,
-          },
-        );
-
         response = await client.prepareUpload(
           protocol: target.getProtocolType(),
           ip: target.ip!,
@@ -193,34 +156,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           publicKey: null,
           pin: pin,
         );
-
-        diagnostic.info(
-          'Prepare upload response received: ${response.statusCode}',
-          sessionId: sessionId,
-          requestId: prepareRequestId,
-          category: LogCategory.send,
-          tags: {
-            'statusCode': response.statusCode,
-          },
-        );
       } on rust_http.RsHttpClientError_StatusCode catch (e) {
-        diagnostic.error(
-          'Prepare upload failed with status: ${e.status}',
-          sessionId: sessionId,
-          requestId: prepareRequestId,
-          category: LogCategory.send,
-          error: e,
-          tags: {'statusCode': e.status},
-        );
-
         switch (e.status) {
           case 401:
             invalidPin = true;
-            diagnostic.warning(
-              'PIN required, requesting user input',
-              sessionId: sessionId,
-              category: LogCategory.send,
-            );
 
             // wait until animation is finished
             await sleepAsync(500);
@@ -242,7 +181,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                   status: SessionStatus.canceledBySender,
                 ),
               );
-              diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
               return;
             }
             break;
@@ -253,7 +191,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 status: SessionStatus.declined,
               ),
             );
-            diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
             return;
           case 409:
             state = state.updateSession(
@@ -262,7 +199,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 status: SessionStatus.recipientBusy,
               ),
             );
-            diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
             return;
           case 429:
             state = state.updateSession(
@@ -271,7 +207,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 status: SessionStatus.tooManyAttempts,
               ),
             );
-            diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
             return;
           default:
             state = state.updateSession(
@@ -281,18 +216,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 errorMessage: e.humanErrorMessage,
               ),
             );
-            diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
             return;
         }
-      } catch (e, st) {
-        diagnostic.error(
-          'Prepare upload failed with exception',
-          sessionId: sessionId,
-          requestId: prepareRequestId,
-          category: LogCategory.send,
-          error: e,
-          stackTrace: st,
-        );
+      } catch (e) {
         state = state.updateSession(
           sessionId: sessionId,
           state: (s) => s?.copyWith(
@@ -300,7 +226,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             errorMessage: e.humanErrorMessage,
           ),
         );
-        diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
         return;
       }
     } while (invalidPin);
@@ -314,38 +239,17 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       // Nothing selected
       // Interpret this as "Read and close"
       fileMap = {};
-      diagnostic.info(
-        'Receiver returned 204 - no files selected',
-        sessionId: sessionId,
-        category: LogCategory.send,
-      );
     } else {
       try {
         fileMap = response.response!.files;
-        final remoteSessionId = response.response!.sessionId;
-        diagnostic.info(
-          'Received remote session ID: $remoteSessionId, ${fileMap.length} files accepted',
-          sessionId: sessionId,
-          category: LogCategory.send,
-          tags: {
-            'remoteSessionId': remoteSessionId,
-            'acceptedFiles': fileMap.length,
-          },
-        );
+        final sessionId = response.response!.sessionId;
         state = state.updateSession(
           sessionId: sessionId,
           state: (s) => s?.copyWith(
-            remoteSessionId: remoteSessionId,
+            remoteSessionId: sessionId,
           ),
         );
-      } catch (e, st) {
-        diagnostic.error(
-          'Failed to parse prepare upload response',
-          sessionId: sessionId,
-          category: LogCategory.send,
-          error: e,
-          stackTrace: st,
-        );
+      } catch (e) {
         state = state.updateSession(
           sessionId: sessionId,
           state: (s) => s?.copyWith(
@@ -353,18 +257,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             errorMessage: e.humanErrorMessage,
           ),
         );
-        diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
         return;
       }
     }
 
     if (fileMap.isEmpty) {
       // receiver has nothing selected
-      diagnostic.info(
-        'No files accepted by receiver, finishing session',
-        sessionId: sessionId,
-        category: LogCategory.send,
-      );
       state = state.updateSession(
         sessionId: sessionId,
         state: (s) => s?.copyWith(
@@ -377,7 +275,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         Routerino.context.pushRootImmediately(() => const HomePage(initialTab: HomeTab.send, appStart: false));
       }
 
-      diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
       closeSession(sessionId);
       return;
     }
@@ -411,21 +308,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       ),
     );
 
-    diagnostic.info(
-      'Starting file transfer with ${sendingFiles.values.where((f) => f.status != FileStatus.skipped).length} files',
-      sessionId: sessionId,
-      category: LogCategory.send,
-      tags: {
-        'sendingCount': sendingFiles.values.where((f) => f.status != FileStatus.skipped).length,
-        'skippedCount': sendingFiles.values.where((f) => f.status == FileStatus.skipped).length,
-      },
-    );
-
     await _sendLoop(ref, sessionId, target, sendingFiles);
   }
 
   Future<void> _sendLoop(Ref ref, String sessionId, Device target, Map<String, SendingFile> files) async {
-    final diagnostic = ref.notifier(diagnosticLogsProvider);
     state = state.updateSession(
       sessionId: sessionId,
       state: (s) => s?.copyWith(startTime: DateTime.now().millisecondsSinceEpoch),
@@ -433,12 +319,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
     final queue = Queue<SendingFile>()..addAll(files.values);
     final concurrency = ref.read(parentIsolateProvider).uploadIsolateCount;
-    diagnostic.info(
-      'Sending files using $concurrency concurrent isolates',
-      sessionId: sessionId,
-      category: LogCategory.send,
-      tags: {'concurrency': concurrency},
-    );
+    _logger.info('Sending files using $concurrency concurrent isolates');
 
     final futures = List.generate(concurrency, (index) async {
       while (true) {
@@ -466,59 +347,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   }
 
   void _finish({required String sessionId}) {
-    final diagnostic = ref.notifier(diagnosticLogsProvider);
-    var sessionState = state[sessionId];
+    final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
     }
 
     if (state[sessionId]!.status != SessionStatus.sending) {
-      diagnostic.info(
-        'Transfer was canceled',
-        sessionId: sessionId,
-        category: LogCategory.send,
-      );
-      sessionState = state[sessionId];
-      if (sessionState != null) {
-        diagnostic.recordTransfer(
-          sessionId: sessionId,
-          type: TransferType.send,
-          startTime: sessionState.startTime != null
-              ? DateTime.fromMillisecondsSinceEpoch(sessionState.startTime!)
-              : DateTime.now(),
-          endTime: DateTime.now(),
-          sessionMetadata: sessionState.toDiagnosticMetadata(),
-        );
-      }
+      _logger.info('Transfer was canceled.');
     } else {
       final hasError = sessionState.files.values.any((file) => file.status == FileStatus.failed);
-      final successCount = sessionState.files.values.where((f) => f.status == FileStatus.finished).length;
-      final failedCount = sessionState.files.values.where((f) => f.status == FileStatus.failed).length;
-
       if (!hasError && sessionState.background == true) {
         // close session because everything is fine and it is in background
-        diagnostic.info(
-          'Transfer finished successfully, closing background session',
-          sessionId: sessionId,
-          category: LogCategory.send,
-          tags: {
-            'successCount': successCount,
-            'failedCount': failedCount,
-          },
-        );
-        sessionState = state[sessionId];
-        if (sessionState != null) {
-          diagnostic.recordTransfer(
-            sessionId: sessionId,
-            type: TransferType.send,
-            startTime: sessionState.startTime != null
-                ? DateTime.fromMillisecondsSinceEpoch(sessionState.startTime!)
-                : DateTime.now(),
-            endTime: DateTime.now(),
-            sessionMetadata: sessionState.toDiagnosticMetadata(),
-          );
-        }
         closeSession(sessionId);
+        _logger.info('Transfer finished and session removed.');
       } else {
         // keep session alive when there are errors or currently in foreground
         state = state.updateSession(
@@ -530,42 +371,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         );
 
         if (hasError) {
-          diagnostic.warning(
-            'Transfer finished with errors',
-            sessionId: sessionId,
-            category: LogCategory.send,
-            tags: {
-              'successCount': successCount,
-              'failedCount': failedCount,
-            },
-          );
+          _logger.info('Transfer finished with errors.');
         } else {
-          diagnostic.info(
-            'Transfer finished successfully',
-            sessionId: sessionId,
-            category: LogCategory.send,
-            tags: {
-              'successCount': successCount,
-              'failedCount': failedCount,
-            },
-          );
+          _logger.info('Transfer finished successfully.');
         }
-
-        final finalState = state[sessionId];
-        if (finalState != null) {
-          diagnostic.recordTransfer(
-            sessionId: sessionId,
-            type: TransferType.send,
-            startTime: finalState.startTime != null
-                ? DateTime.fromMillisecondsSinceEpoch(finalState.startTime!)
-                : DateTime.now(),
-            endTime: finalState.endTime != null
-                ? DateTime.fromMillisecondsSinceEpoch(finalState.endTime!)
-                : DateTime.now(),
-            sessionMetadata: finalState.toDiagnosticMetadata(),
-          );
-        }
-        diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
       }
     }
   }
@@ -580,7 +389,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required SendingFile file,
     required bool isRetry,
   }) async {
-    final diagnostic = ref.notifier(diagnosticLogsProvider);
     final token = file.token;
     if (token == null) {
       return true;
@@ -594,20 +402,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
     final remoteSessionId = state[sessionId]!.remoteSessionId;
     final target = state[sessionId]!.target;
-    final fileRequestId = diagnostic.newRequestId();
 
     if (isRetry) {
-      diagnostic.warning(
-        'Retrying file: ${file.file.fileName}',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.send,
-        tags: {
-          'fileId': file.file.id,
-          'fileName': file.file.fileName,
-          'fileSize': file.file.size,
-        },
-      );
+      _logger.info('Retrying ${file.file.fileName}');
 
       state = state.updateSession(
         sessionId: sessionId,
@@ -622,19 +419,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         ),
       );
     } else {
-      diagnostic.info(
-        'Sending file: ${file.file.fileName}',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.send,
-        tags: {
-          'fileId': file.file.id,
-          'fileName': file.file.fileName,
-          'fileSize': file.file.size,
-          'fileType': file.file.fileType.name,
-          'isolateIndex': isolateIndex,
-        },
-      );
+      _logger.info('Sending ${file.file.fileName}');
     }
 
     state = state.updateSession(
@@ -691,33 +476,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             fileId: file.file.id,
             progress: 1,
           );
-
-      diagnostic.info(
-        'File sent successfully: ${file.file.fileName}',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.send,
-        tags: {
-          'fileId': file.file.id,
-          'fileName': file.file.fileName,
-          'fileSize': file.file.size,
-        },
-      );
     } catch (e, st) {
       fileError = e.humanErrorMessage;
-      diagnostic.error(
-        'Error sending file: ${file.file.fileName}',
-        sessionId: sessionId,
-        requestId: fileRequestId,
-        category: LogCategory.send,
-        error: e,
-        stackTrace: st,
-        tags: {
-          'fileId': file.file.id,
-          'fileName': file.file.fileName,
-          'fileSize': file.file.size,
-        },
-      );
+      _logger.warning('Error while sending file ${file.file.fileName}', e, st);
     } finally {
       state = state.updateSession(
         sessionId: sessionId,
@@ -745,36 +506,16 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   /// Closes the send-session and sends a cancel event to the receiver.
   void cancelSession(String sessionId) {
-    final diagnostic = ref.notifier(diagnosticLogsProvider);
-    var sessionState = state[sessionId];
+    final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
     }
     final remoteSessionId = sessionState.remoteSessionId;
 
-    diagnostic.info(
-      'Canceling session by sender',
-      sessionId: sessionId,
-      category: LogCategory.send,
-    );
-
     _cancelRunningRequests(sessionState);
 
     if (remoteSessionId == null) {
-      sessionState = state[sessionId];
-      if (sessionState != null) {
-        diagnostic.recordTransfer(
-          sessionId: sessionId,
-          type: TransferType.send,
-          startTime: sessionState.startTime != null
-              ? DateTime.fromMillisecondsSinceEpoch(sessionState.startTime!)
-              : DateTime.now(),
-          endTime: DateTime.now(),
-          sessionMetadata: sessionState.toDiagnosticMetadata(),
-        );
-      }
       closeSession(sessionId);
-      diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
       return;
     }
 
@@ -791,48 +532,20 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             port: target.port,
             sessionId: remoteSessionId,
           );
-    } catch (e, st) {
-      diagnostic.warning(
-        'Error while canceling session',
-        sessionId: sessionId,
-        category: LogCategory.send,
-        error: e,
-        stackTrace: st,
-      );
-    }
-
-    // record snapshot before closing
-    sessionState = state[sessionId];
-    if (sessionState != null) {
-      diagnostic.recordTransfer(
-        sessionId: sessionId,
-        type: TransferType.send,
-        startTime: sessionState.startTime != null
-            ? DateTime.fromMillisecondsSinceEpoch(sessionState.startTime!)
-            : DateTime.now(),
-        endTime: DateTime.now(),
-        sessionMetadata: sessionState.toDiagnosticMetadata(),
-      );
+    } catch (e) {
+      _logger.warning('Error while canceling session', e);
     }
 
     // finally, close session locally
     closeSession(sessionId);
-    diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
   }
 
   void cancelSessionByReceiver(String sessionId) {
-    final diagnostic = ref.notifier(diagnosticLogsProvider);
-    var sessionState = state[sessionId];
+    final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
     }
     _cancelRunningRequests(sessionState);
-
-    diagnostic.info(
-      'Session canceled by receiver',
-      sessionId: sessionId,
-      category: LogCategory.send,
-    );
 
     state = state.updateSession(
       sessionId: sessionId,
@@ -841,23 +554,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         endTime: DateTime.now().millisecondsSinceEpoch,
       ),
     );
-
-    final finalState = state[sessionId];
-    if (finalState != null) {
-      diagnostic.recordTransfer(
-        sessionId: sessionId,
-        type: TransferType.send,
-        startTime: finalState.startTime != null
-            ? DateTime.fromMillisecondsSinceEpoch(finalState.startTime!)
-            : DateTime.now(),
-        endTime: finalState.endTime != null
-            ? DateTime.fromMillisecondsSinceEpoch(finalState.endTime!)
-            : DateTime.now(),
-        sessionMetadata: finalState.toDiagnosticMetadata(),
-      );
-    }
-
-    diagnostic.endSession(sessionId, metadata: state[sessionId]?.toDiagnosticMetadata());
   }
 
   void _cancelRunningRequests(SendSessionState state) {
